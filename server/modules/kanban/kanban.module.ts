@@ -1,3 +1,4 @@
+import { spawn } from 'node:child_process';
 import { readdir, stat } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -6,6 +7,7 @@ import { projectsDb, sessionsDb } from '@/modules/database/index.js';
 import { createJiraCloudConnector } from '@/modules/kanban/connectors/jira-cloud.connector.js';
 import { createKanbanAgentRunner, detectUsageLimit } from '@/modules/kanban/services/kanban-agent.service.js';
 import type { KanbanRunOutcome } from '@/modules/kanban/services/kanban-agent.service.js';
+import { createKanbanMergeService } from '@/modules/kanban/services/kanban-merge.service.js';
 import { createKanbanSyncService } from '@/modules/kanban/services/kanban-sync.service.js';
 import { setKanbanAgentRunner, setKanbanRuntime } from '@/modules/kanban/services/kanban.service.js';
 import { providerModelsService, sessionSynchronizerService, sessionsService } from '@/modules/providers/index.js';
@@ -153,6 +155,36 @@ async function readLastAssistantMessage(sessionId: string): Promise<string | nul
   return null;
 }
 
+/** Longest a board git command may run (a push over a slow link included). */
+const GIT_TIMEOUT_MS = 60_000;
+
+/**
+ * Runs `git <args>` in `cwd` for the merge service. A non-zero exit resolves
+ * (merge-tree reports conflicts that way); only a spawn failure rejects.
+ * Prompts are disabled so a push needing credentials fails instead of hanging.
+ */
+function runGit(args: string[], cwd: string): Promise<{ code: number; stdout: string; stderr: string }> {
+  return new Promise((resolve, reject) => {
+    const child = spawn('git', args, {
+      cwd,
+      env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_MERGE_AUTOEDIT: 'no' },
+      timeout: GIT_TIMEOUT_MS,
+    });
+    let stdout = '';
+    let stderr = '';
+    child.stdout.on('data', (chunk: Buffer) => { stdout += chunk.toString(); });
+    child.stderr.on('data', (chunk: Buffer) => { stderr += chunk.toString(); });
+    child.on('error', reject);
+    child.on('close', (code) => resolve({ code: code ?? 1, stdout, stderr }));
+  });
+}
+
+/** The branch checked out in a project, recorded on a card when its run ends. */
+async function readWorkBranch(projectPath: string): Promise<string | null> {
+  const result = await runGit(['symbolic-ref', '--quiet', '--short', 'HEAD'], projectPath);
+  return result.code === 0 ? result.stdout.trim() || null : null;
+}
+
 /**
  * Wires the Kanban agent runner to the real providers, sessions and run
  * registry, then recovers cards a previous process left mid-run.
@@ -186,7 +218,13 @@ export async function initializeKanbanAgents(runtime: ProviderRuntimeGateway): P
     },
     readLastAssistantMessage,
     readRunOutcome,
+    readWorkBranch,
     getProjectPath: (projectId) => projectsDb.getProjectPathById(projectId),
+  });
+  const merge = createKanbanMergeService({
+    runGit,
+    getProjectPath: (projectId) => projectsDb.getProjectPathById(projectId),
+    startRun: (cardId, options) => runner.startRun(cardId, options),
   });
 
   setKanbanAgentRunner(runner);
@@ -194,6 +232,7 @@ export async function initializeKanbanAgents(runtime: ProviderRuntimeGateway): P
     sync,
     readActivity: readLiveActivity,
     isSessionBusy: (sessionId) => chatRunRegistry.isProcessing(sessionId),
+    merge,
   });
   await runner.recover();
   // Autopilot boards pick up new "to do" cards and resume after a usage limit on their own.

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { api, readApiJson } from '@/shared/api';
-import type { KanbanBoardSettings, KanbanCard, KanbanColumnKey } from '@/shared/types';
+import type { KanbanBoardSettings, KanbanCard, KanbanCardMergeSummary, KanbanColumnKey } from '@/shared/types';
 
 /**
  * How often the board refreshes while it is on screen. The agent moves cards
@@ -12,6 +12,10 @@ const BOARD_POLL_INTERVAL_MS = 4000;
 
 type BoardResponse = {
   data: { columns: KanbanColumnKey[]; cards: KanbanCard[]; settings: KanbanBoardSettings; releaseCount: number };
+};
+
+type MergeStatesResponse = {
+  data: { target: string | null; states: Record<string, KanbanCardMergeSummary> };
 };
 
 const DEFAULT_SETTINGS: KanbanBoardSettings = { autopilot: false, pausedUntil: null, pauseReason: null };
@@ -26,6 +30,8 @@ export function useKanbanBoard(projectId: string | null, isVisible: boolean) {
   const [settings, setSettings] = useState<KanbanBoardSettings>(DEFAULT_SETTINGS);
   // How many deliveries were closed, for the "Deliveries" button; also server-owned.
   const [releaseCount, setReleaseCount] = useState(0);
+  // Where each finished card's branch stands against its merge target (badges); empty outside a git repository.
+  const [mergeStates, setMergeStates] = useState<Record<string, KanbanCardMergeSummary>>({});
   // The last load failure, shown above the board until a read succeeds.
   const [error, setError] = useState<string | null>(null);
   // Ignores a response for a project the user has since navigated away from.
@@ -45,6 +51,17 @@ export function useKanbanBoard(projectId: string | null, isVisible: boolean) {
       setSettings(body.data.settings ?? DEFAULT_SETTINGS);
       setReleaseCount(body.data.releaseCount ?? 0);
       setError(null);
+      // Best effort: a project that is not a git repository simply shows no merge badges.
+      try {
+        const merge = await readApiJson<MergeStatesResponse>(await api.kanban.mergeStates(projectId));
+        if (requestedProjectRef.current === projectId) {
+          setMergeStates(merge.data.states ?? {});
+        }
+      } catch {
+        if (requestedProjectRef.current === projectId) {
+          setMergeStates({});
+        }
+      }
     } catch (loadError) {
       if (requestedProjectRef.current === projectId) {
         setError(loadError instanceof Error ? loadError.message : String(loadError));
@@ -60,6 +77,7 @@ export function useKanbanBoard(projectId: string | null, isVisible: boolean) {
     setCards([]);
     setSettings(DEFAULT_SETTINGS);
     setReleaseCount(0);
+    setMergeStates({});
     setIsLoading(true);
     void refresh();
   }, [refresh]);
@@ -140,6 +158,7 @@ export function useKanbanBoard(projectId: string | null, isVisible: boolean) {
     cards,
     settings,
     releaseCount,
+    mergeStates,
     isLoading,
     error,
     refresh,

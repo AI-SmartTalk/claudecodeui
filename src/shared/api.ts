@@ -298,6 +298,18 @@ export const api = {
     run: (cardId: string, body: { newSession?: boolean } = {}) =>
       post(`/api/kanban/cards/${encodeURIComponent(cardId)}/run`, body),
     stop: (cardId: string) => post(`/api/kanban/cards/${encodeURIComponent(cardId)}/stop`),
+    // Merging a card's branch into another; conflicts launch the card's agent to resolve them.
+    mergeStates: (projectId: string) =>
+      get(`/api/kanban/projects/${encodeURIComponent(projectId)}/merge-states`),
+    mergeInfo: (cardId: string, query: { source?: string | null; target?: string | null } = {}) => {
+      const params = new URLSearchParams();
+      if (query.source) params.set('source', query.source);
+      if (query.target) params.set('target', query.target);
+      const search = params.toString();
+      return get(`/api/kanban/cards/${encodeURIComponent(cardId)}/merge${search ? `?${search}` : ''}`);
+    },
+    merge: (cardId: string, body: { source?: string | null; target: string; push?: boolean }) =>
+      post(`/api/kanban/cards/${encodeURIComponent(cardId)}/merge`, body),
     cardForSession: (sessionId: string) =>
       get(`/api/kanban/sessions/${encodeURIComponent(sessionId)}/card`),
     // What the agent is doing on a card right now (live steps of its run).

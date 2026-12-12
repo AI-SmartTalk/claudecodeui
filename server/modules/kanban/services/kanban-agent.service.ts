@@ -43,6 +43,12 @@ export type KanbanAgentDependencies = {
   onAgentReply?(cardId: string, body: string): void;
   /** How the run that just settled ended; absent = trust the turn's own result. */
   readRunOutcome?(sessionId: string): KanbanRunOutcome;
+  /**
+   * The branch checked out in the project once a run is over, recorded as the
+   * card's work branch so the board can tell whether it was merged. Null when
+   * unknown (not a git repository, detached HEAD).
+   */
+  readWorkBranch?(projectPath: string): Promise<string | null>;
   /** The clock, injectable for tests. */
   now?(): Date;
 };
@@ -52,6 +58,12 @@ type StartRunOptions = {
   userId: number | null;
   /** Start a fresh conversation even when the card already has one. */
   newSession?: boolean;
+  /**
+   * The message to send instead of the brief or follow-up built from the card
+   * (the merge service's conflict-resolution instructions). Pending comments
+   * are still appended so none is lost.
+   */
+  prompt?: string;
 };
 
 /** Tools the planning agent may not use: it reads the code and fills the board, it does not change files. */
@@ -395,6 +407,7 @@ export function createKanbanAgentRunner(dependencies: KanbanAgentDependencies) {
       return;
     }
     notifyMove(cardId, card.column_key, doneColumn);
+    await recordWorkBranch(card);
 
     let reply: string | null = null;
     try {
@@ -421,6 +434,28 @@ export function createKanbanAgentRunner(dependencies: KanbanAgentDependencies) {
       }
     }
     await pump(card.project_id);
+  }
+
+  /** Remembers the branch the agent left its work on; best effort, a git failure never fails the card. */
+  async function recordWorkBranch(card: KanbanCardRow): Promise<void> {
+    const projectPath = dependencies.getProjectPath(card.project_id);
+    if (!projectPath || !dependencies.readWorkBranch) {
+      return;
+    }
+    // A merge run ends on the target branch: that is not where the card's work lives.
+    if (card.merge_status === 'resolving') {
+      return;
+    }
+    try {
+      const branch = await dependencies.readWorkBranch(projectPath);
+      // Ending on the branch the card merges into says nothing new: keep the known work branch.
+      const isMergeTarget = Boolean(card.work_branch) && branch === card.merge_target;
+      if (branch && !isMergeTarget) {
+        kanbanDb.updateCard(card.id, { workBranch: branch });
+      }
+    } catch {
+      // Not a repository, or git unavailable: the merge panel lets the user pick the branch.
+    }
   }
 
   /**
@@ -491,9 +526,14 @@ export function createKanbanAgentRunner(dependencies: KanbanAgentDependencies) {
     // A blocked card resumes with the whole brief: its conversation may never
     // have reached the provider, so the first message cannot be taken as read.
     const resumed = card.agent_status === 'blocked';
-    const prompt = isNew || resumed
+    let prompt = isNew || resumed
       ? buildBriefPrompt(card, claimed, { autopilot, resumed })
       : buildFollowUpPrompt(card, claimed);
+    if (options.prompt) {
+      prompt = claimed.length > 0
+        ? `${options.prompt}\n\n## Commentaires en attente sur la carte\n\n${describeComments(claimed)}`
+        : options.prompt;
+    }
     const attachments = [
       ...(isNew ? readAttachments(card.attachments) : []),
       ...claimed.flatMap((comment) => readAttachments(comment.attachments)),

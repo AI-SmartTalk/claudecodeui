@@ -431,6 +431,45 @@
       "empty": "Aucune livraison clôturée pour le moment.",
       "cardCount_one": "{{count}} carte",
       "cardCount_other": "{{count}} cartes"
+    },
+    "merge": {
+      "title": "Intégration",
+      "badge": {
+        "onTarget": "Sur {{target}}",
+        "merged": "Fusionnée dans {{target}}",
+        "pending_one": "{{count}} commit à fusionner",
+        "pending_other": "{{count}} commits à fusionner",
+        "resolving": "L'agent résout les conflits",
+        "conflict": "Conflits non résolus"
+      },
+      "state": {
+        "onTarget": "Travail fait directement sur {{target}}",
+        "merged": "Fusionnée dans {{target}}",
+        "pending_one": "{{count}} commit pas encore dans {{target}}",
+        "pending_other": "{{count}} commits pas encore dans {{target}}",
+        "resolving": "Conflits : l'agent fusionne dans {{target}}",
+        "conflict": "Conflits pas encore résolus",
+        "unknown": "Choisis la branche à fusionner"
+      },
+      "resolvingHint": "Suis son avancement ci-dessus ; la carte revient dans « À tester » quand il a fini.",
+      "source": "Branche à fusionner",
+      "target": "Dans",
+      "pickBranch": "Branche…",
+      "sourceGuessed": "La branche de l'agent n'a pas été enregistrée pour cette carte : c'est la branche actuellement extraite.",
+      "moreCommits": "+{{count}} autres",
+      "unpushed_one": "{{target}} : {{count}} commit pas poussé sur {{upstream}}",
+      "unpushed_other": "{{target}} : {{count}} commits pas poussés sur {{upstream}}",
+      "upToDate": "{{target}} est à jour avec {{upstream}}",
+      "retry": "Relancer la fusion",
+      "action": "Fusionner dans {{target}}",
+      "push": "Pousser sur {{upstream}}",
+      "conflictHint": "En cas de conflits, l'agent de la carte est lancé pour les résoudre.",
+      "agentBusy": "L'agent travaille encore : fusionne quand il aura fini.",
+      "done": "Fusionnée dans {{target}} ({{commit}}).",
+      "pushed": "Poussée.",
+      "already": "Déjà dans {{target}} : rien à faire.",
+      "conflicts": "Conflits sur {{files}} : l'agent s'en occupe.",
+      "pushFailed": "Push échoué :"
     }
   }
 }

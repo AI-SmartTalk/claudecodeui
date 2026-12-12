@@ -5,6 +5,8 @@ import {
   ArrowRight,
   Clock,
   FlaskConical,
+  GitBranch,
+  GitMerge,
   Loader2,
   MessageSquare,
   MessagesSquare,
@@ -15,7 +17,7 @@ import {
 
 import { ActionMenu } from '@/shared/ui';
 import { KANBAN_COLUMN_LABELS, KANBAN_COLUMN_ORDER } from '@/shared/constants';
-import type { KanbanCard, KanbanColumnKey } from '@/shared/types';
+import type { KanbanCard, KanbanCardMergeSummary, KanbanColumnKey, KanbanMergeState } from '@/shared/types';
 import { formatRelativeTime } from '@/shared/utils';
 
 /** Drag payload type, so dropping unrelated content (files, text) on a column is ignored. */
@@ -38,6 +40,46 @@ const PRIORITY_COLORS: Record<string, string> = {
   lowest: 'bg-slate-400',
 };
 
+/** Look of the merge badge per state; `unknown` shows no badge. */
+const MERGE_BADGE_STYLES: Record<Exclude<KanbanMergeState, 'unknown'>, string> = {
+  merged: 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400',
+  pending: 'border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-400',
+  resolving: 'border-violet-500/30 bg-violet-500/10 text-violet-700 dark:text-violet-400',
+  conflict: 'border-red-500/30 bg-red-500/10 text-red-700 dark:text-red-400',
+};
+
+/** One line that says whether the card's work reached its target branch. */
+function MergeBadge({ merge }: { merge: KanbanCardMergeSummary }) {
+  const { t } = useTranslation();
+  if (merge.state === 'unknown') {
+    return null;
+  }
+  const sameBranch = merge.source === merge.target;
+  const label = {
+    merged: sameBranch
+      ? t('kanban.merge.badge.onTarget', { defaultValue: 'On {{target}}', target: merge.target })
+      : t('kanban.merge.badge.merged', { defaultValue: 'Merged into {{target}}', target: merge.target }),
+    pending: t('kanban.merge.badge.pending', { defaultValue: '{{count}} commit(s) to merge', count: merge.ahead }),
+    resolving: t('kanban.merge.badge.resolving', { defaultValue: 'Agent resolving conflicts' }),
+    conflict: t('kanban.merge.badge.conflict', { defaultValue: 'Unresolved conflicts' }),
+  }[merge.state];
+  const Icon = merge.state === 'resolving' ? Loader2 : merge.state === 'merged' ? GitMerge : merge.state === 'conflict' ? AlertTriangle : GitBranch;
+  return (
+    <div
+      className={`mt-2 rounded-md border px-2 py-1 text-[11px] font-medium ${MERGE_BADGE_STYLES[merge.state]}`}
+      title={merge.source ? `${merge.source} → ${merge.target}` : merge.target}
+    >
+      <div className="flex items-center gap-1.5">
+        <Icon className={`h-3 w-3 shrink-0 ${merge.state === 'resolving' ? 'animate-spin' : ''}`} />
+        <span className="truncate">{label}</span>
+      </div>
+      {merge.source && !sameBranch && (
+        <div className="truncate pl-[18px] font-mono text-[10px] font-normal opacity-75">{merge.source} → {merge.target}</div>
+      )}
+    </div>
+  );
+}
+
 /** Markdown noise removed from the one-line previews. */
 function plainPreview(text: string): string {
   return text.replace(/```[\s\S]*?```/g, ' ').replace(/[#*_`>[\]]/g, '').replace(/\(https?:[^)]+\)/g, '').replace(/\s+/g, ' ').trim();
@@ -45,12 +87,14 @@ function plainPreview(text: string): string {
 
 type KanbanCardTileProps = {
   card: KanbanCard;
+  /** Where the card's branch stands against its merge target; null when unknown or not finished. */
+  mergeState: KanbanCardMergeSummary | null;
   onOpen: () => void;
   onMove: (column: KanbanColumnKey) => void;
 };
 
 /** Rendered by KanbanPanel for each card of a column. */
-export default function KanbanCardTile({ card, onOpen, onMove }: KanbanCardTileProps) {
+export default function KanbanCardTile({ card, mergeState, onOpen, onMove }: KanbanCardTileProps) {
   const { t, i18n } = useTranslation();
   const columnLabel = (key: KanbanColumnKey) => t(`kanban.columns.${key}`, { defaultValue: KANBAN_COLUMN_LABELS[key] });
   const priorityColor = card.external?.priority ? PRIORITY_COLORS[card.external.priority.toLowerCase()] : undefined;
@@ -128,6 +172,8 @@ export default function KanbanCardTile({ card, onOpen, onMove }: KanbanCardTileP
           <div className="line-clamp-4 text-xs text-foreground/80">{plainPreview(card.latestAgentReply)}</div>
         </div>
       )}
+
+      {mergeState && <MergeBadge merge={mergeState} />}
 
       {card.external && card.external.labels.length > 0 && (
         <div className="mt-2 flex flex-wrap gap-1">

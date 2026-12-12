@@ -70,6 +70,27 @@ function readModel(value: unknown): string | null {
   return trimmed && trimmed !== 'default' ? trimmed : null;
 }
 
+/** Longest branch name accepted (git itself has no limit; this is a sanity bound). */
+const MAX_BRANCH_LENGTH = 250;
+
+/**
+ * A branch name, or null when absent. Names git would read as an option or a
+ * revision expression are refused, since they end up as git arguments.
+ */
+function readBranch(value: unknown): string | null {
+  if (value === undefined || value === null || value === '') {
+    return null;
+  }
+  if (typeof value !== 'string') {
+    throw invalid('branch must be a string.');
+  }
+  const branch = value.trim();
+  if (!branch || branch.length > MAX_BRANCH_LENGTH || branch.startsWith('-') || /[\s~^:?*[\\]|\.\.|@\{/.test(branch)) {
+    throw invalid(`Invalid branch name: ${branch}`);
+  }
+  return branch;
+}
+
 function readAttachments(value: unknown): unknown[] {
   if (value === undefined || value === null) {
     return [];
@@ -327,6 +348,45 @@ router.post(
       userId: readUserId(req),
     });
     res.status(201).json(createApiSuccessResponse(card));
+  }),
+);
+
+/** Where each finished card's work stands against its merge target (board badges). */
+router.get(
+  '/projects/:projectId/merge-states',
+  asyncHandler(async (req: Request, res: Response) => {
+    res.json(createApiSuccessResponse(await kanbanService.getMergeStates(readParam(req, 'projectId'))));
+  }),
+);
+
+/** The card's merge panel; `?source=&target=` previews another pair of branches. */
+router.get(
+  '/cards/:cardId/merge',
+  asyncHandler(async (req: Request, res: Response) => {
+    res.json(createApiSuccessResponse(await kanbanService.getMergeInfo(readParam(req, 'cardId'), {
+      source: readBranch(req.query.source),
+      target: readBranch(req.query.target),
+    })));
+  }),
+);
+
+/** Merges the card's branch into `target`; on conflicts the card's agent resolves them. */
+router.post(
+  '/cards/:cardId/merge',
+  asyncHandler(async (req: Request, res: Response) => {
+    const body = readBody(req);
+    const target = readBranch(body.target);
+    if (!target) {
+      throw invalid('target is required.');
+    }
+    const result = await kanbanService.mergeCard(readParam(req, 'cardId'), {
+      source: readBranch(body.source),
+      target,
+      // Pushing is the default: a merge that stays local is the doubt this exists to remove.
+      push: body.push !== false,
+      userId: readUserId(req),
+    });
+    res.json(createApiSuccessResponse(result));
   }),
 );
 

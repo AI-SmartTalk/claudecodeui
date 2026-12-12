@@ -8,9 +8,11 @@ import type {
   KanbanCommentAuthor,
   KanbanCommentRow,
   KanbanConnectorRow,
+  KanbanMergeStatus,
   KanbanReleaseRow,
 } from '@/modules/database/index.js';
 import type { KanbanAgentRunner } from '@/modules/kanban/services/kanban-agent.service.js';
+import type { KanbanMergeService } from '@/modules/kanban/services/kanban-merge.service.js';
 import type { KanbanSyncService } from '@/modules/kanban/services/kanban-sync.service.js';
 import { AppError } from '@/shared/utils.js';
 
@@ -92,6 +94,12 @@ type KanbanCardDto = {
   latestAgentReply: string | null;
   /** Images the agent attached as proof (screenshots), newest first; filled for "to test" and "done" cards. */
   proofs: unknown[];
+  /** The branch the agent left its work on (recorded when a run ends); null when unknown. */
+  workBranch: string | null;
+  /** The branch the card was last merged (or asked to merge) into from the board. */
+  mergeTarget: string | null;
+  /** How that merge went; null when the card was never merged from the board. */
+  mergeStatus: KanbanMergeStatus | null;
   createdAt: string;
   updatedAt: string;
 };
@@ -242,6 +250,9 @@ function toCardDto(
       ? `${latestAgentReply.slice(0, REPLY_EXCERPT_LENGTH)}…`
       : latestAgentReply,
     proofs,
+    workBranch: row.work_branch,
+    mergeTarget: row.merge_target,
+    mergeStatus: row.merge_status,
     createdAt: toIsoTimestamp(row.created_at),
     updatedAt: toIsoTimestamp(row.updated_at),
   };
@@ -307,6 +318,14 @@ let agentRunner: KanbanAgentRunner | null = null;
 let syncService: KanbanSyncService | null = null;
 let activityReader: ((sessionId: string) => KanbanActivityDto['steps']) | null = null;
 let busyReader: ((sessionId: string) => boolean) | null = null;
+let mergeService: KanbanMergeService | null = null;
+
+function requireMerge(): KanbanMergeService {
+  if (!mergeService) {
+    throw new AppError('La fusion n\'est pas encore prête.', { code: 'KANBAN_MERGE_UNAVAILABLE', statusCode: 503 });
+  }
+  return mergeService;
+}
 
 function requireSync(): KanbanSyncService {
   if (!syncService) {
@@ -573,6 +592,25 @@ export const kanbanService = {
     };
   },
 
+  /** Where each finished card's work stands against its merge target, for the board's badges. */
+  async getMergeStates(projectId: string) {
+    requireProject(projectId);
+    return requireMerge().getBoardStates(projectId);
+  },
+
+  /** The card's merge panel; `source`/`target` preview another pair than the remembered one. */
+  async getMergeInfo(cardId: string, input: { source: string | null; target: string | null }) {
+    requireCard(cardId);
+    return requireMerge().getCardInfo(cardId, input);
+  },
+
+  /** Merges the card's branch into `target`, or launches its agent on the conflicts. */
+  async mergeCard(cardId: string, input: { source: string | null; target: string; push: boolean; userId: number | null }) {
+    requireCard(cardId);
+    const result = await requireMerge().mergeCard(cardId, input);
+    return { ...result, card: buildCardDto(requireCard(cardId)) };
+  },
+
   /** The card a conversation was opened from, so the chat can link back to it. */
   findCardBySession(sessionId: string): KanbanCardDto | null {
     const card = kanbanDb.findCardBySession(sessionId);
@@ -593,8 +631,10 @@ export function setKanbanRuntime(runtime: {
   sync: KanbanSyncService | null;
   readActivity?: ((sessionId: string) => KanbanActivityDto['steps']) | null;
   isSessionBusy?: ((sessionId: string) => boolean) | null;
+  merge?: KanbanMergeService | null;
 }): void {
   syncService = runtime.sync;
+  mergeService = runtime.merge ?? null;
   activityReader = runtime.readActivity ?? null;
   busyReader = runtime.isSessionBusy ?? null;
 }

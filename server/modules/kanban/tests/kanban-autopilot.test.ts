@@ -292,3 +292,42 @@ test('detectUsageLimit ignores an agent that merely talks about limits', () => {
   assert.equal(detectUsageLimit({ errors: ['tool returned 429'], finalReply: null, failed: false }, now), null);
   assert.equal(detectUsageLimit({ errors: [], finalReply: `${'x'.repeat(500)} usage limit reached`, failed: false }, now), null);
 });
+
+test('a finished run records the branch the agent left its work on, and a custom prompt replaces the brief', async () => {
+  await withIsolatedDatabase(async () => {
+    const { dependencies, turns } = createFakeDependencies();
+    setKanbanAgentRunner(createKanbanAgentRunner({ ...dependencies, readWorkBranch: async () => 'feat/ajout' }));
+    const projectId = createProject();
+    const card = newCard(projectId, 'Sur une branche', 'backlog');
+
+    await kanbanService.startRun(card.id, { userId: null, newSession: false });
+    turns[0].resolve({ started: true, error: null });
+    await flush();
+    assert.equal(kanbanService.getCard(card.id).workBranch, 'feat/ajout');
+
+    const runner = createKanbanAgentRunner(dependencies);
+    await runner.startRun(card.id, { userId: null, prompt: 'Résous les conflits de fusion.' });
+    assert.equal(turns[1].input.content, 'Résous les conflits de fusion.');
+  });
+});
+
+test('a merge run that ends on the target branch keeps the card\'s work branch', async () => {
+  await withIsolatedDatabase(async () => {
+    const { dependencies, turns } = createFakeDependencies();
+    setKanbanAgentRunner(createKanbanAgentRunner({ ...dependencies, readWorkBranch: async () => 'main' }));
+    const projectId = createProject();
+    const card = newCard(projectId, 'Conflits', 'backlog');
+    kanbanDb.updateCard(card.id, { workBranch: 'feat/x', mergeTarget: 'main', mergeStatus: 'resolving' });
+
+    await kanbanService.startRun(card.id, { userId: null, newSession: false });
+    turns[0].resolve({ started: true, error: null });
+    await flush();
+    assert.equal(kanbanService.getCard(card.id).workBranch, 'feat/x');
+
+    kanbanDb.updateCard(card.id, { mergeStatus: 'failed' });
+    await kanbanService.startRun(card.id, { userId: null, newSession: false });
+    turns[1].resolve({ started: true, error: null });
+    await flush();
+    assert.equal(kanbanService.getCard(card.id).workBranch, 'feat/x', 'ending on the merge target is not a new work branch');
+  });
+});

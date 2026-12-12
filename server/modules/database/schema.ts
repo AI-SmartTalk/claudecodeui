@@ -295,6 +295,14 @@ CREATE TABLE IF NOT EXISTS kanban_cards (
     -- The delivery (kanban_releases) a done card was closed into; NULL while
     -- the card is still on the board.
     release_id TEXT DEFAULT NULL,
+    -- Merge tracking (see addKanbanMergeColumns): the branch the agent left
+    -- its work on, the branch it was last merged (or asked to merge) into,
+    -- and how that merge went: merged | resolving (an agent is fixing the
+    -- conflicts) | failed. NULL = never merged from the board.
+    work_branch TEXT DEFAULT NULL,
+    merge_target TEXT DEFAULT NULL,
+    merge_status TEXT DEFAULT NULL,
+    merge_error TEXT DEFAULT NULL,
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (project_id) REFERENCES projects(project_id) ON DELETE CASCADE
@@ -315,6 +323,9 @@ CREATE TABLE IF NOT EXISTS kanban_boards (
     autopilot BOOLEAN NOT NULL DEFAULT 0,
     paused_until DATETIME DEFAULT NULL,
     pause_reason TEXT DEFAULT NULL,
+    -- The branch cards are merged into by default (last one picked); NULL =
+    -- the repository's default branch.
+    merge_target TEXT DEFAULT NULL,
     updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (project_id) REFERENCES projects(project_id) ON DELETE CASCADE
 );

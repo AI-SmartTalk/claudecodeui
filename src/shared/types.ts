@@ -1830,8 +1830,31 @@ export type KanbanCard = {
   external: KanbanExternalTicketRef | null;
   /** The agent's latest reply (excerpt on the board), shown as "what to test". */
   latestAgentReply: string | null;
+  /** The branch the agent left its work on (recorded when a run ends); null when unknown. */
+  workBranch: string | null;
+  /** The branch the card was last merged (or asked to merge) into from the board. */
+  mergeTarget: string | null;
+  /** How that merge went; null when the card was never merged from the board. */
+  mergeStatus: 'merged' | 'resolving' | 'failed' | null;
   createdAt: string;
   updatedAt: string;
+};
+
+/**
+ * Where a card's work stands against its merge target: merged (all its
+ * commits are in the target), pending (commits left to merge), resolving (an
+ * agent is fixing merge conflicts), conflict (the agent stopped without
+ * landing it) or unknown (no branch recorded, or it no longer exists).
+ */
+export type KanbanMergeState = 'merged' | 'pending' | 'resolving' | 'conflict' | 'unknown';
+
+/** A card's merge state as the board badges show it. */
+export type KanbanCardMergeSummary = {
+  source: string | null;
+  target: string;
+  state: KanbanMergeState;
+  /** Commits on the work branch not yet in the target. */
+  ahead: number;
 };
 
 /** The external tracker ticket a kanban card mirrors (key, link, status and display extras). */

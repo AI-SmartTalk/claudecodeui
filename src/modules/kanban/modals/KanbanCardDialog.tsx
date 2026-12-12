@@ -32,6 +32,7 @@ import type {
 import { formatRelativeTime } from '@/shared/utils';
 import { ProjectMarkdown } from '@/modules/chat';
 import KanbanAgentActivity from '@/modules/kanban/KanbanAgentActivity';
+import KanbanMergePanel from '@/modules/kanban/KanbanMergePanel';
 import KanbanModelSelect from '@/modules/kanban/KanbanModelSelect';
 
 /** Refresh rate of an open card, so the agent's reply shows up without reopening it. */
@@ -587,6 +588,14 @@ export default function KanbanCardDialog({
             </>
           )}
         </div>
+
+        {(card.column === 'review' || card.column === 'done' || card.mergeStatus !== null) && (
+          <KanbanMergePanel
+            cardId={card.id}
+            agentStatus={card.agentStatus}
+            onMerged={() => { onChanged(); void loadCard(); }}
+          />
+        )}
       </div>
 
       <div className="flex min-h-0 flex-1 flex-col rounded-lg border border-border/60 bg-background/60">

@@ -469,6 +469,16 @@ const addKanbanCardReleaseColumn = (db: Database): void => {
   addColumnToTableIfNotExists(db, 'kanban_cards', columnNames, 'release_id', 'TEXT DEFAULT NULL');
 };
 
+/** Merge tracking on cards, and the board's default merge target (added after both tables shipped). */
+const addKanbanMergeColumns = (db: Database): void => {
+  const cardColumns = getTableInfo(db, 'kanban_cards').map((column) => column.name);
+  for (const name of ['work_branch', 'merge_target', 'merge_status', 'merge_error']) {
+    addColumnToTableIfNotExists(db, 'kanban_cards', cardColumns, name, 'TEXT DEFAULT NULL');
+  }
+  const boardColumns = getTableInfo(db, 'kanban_boards').map((column) => column.name);
+  addColumnToTableIfNotExists(db, 'kanban_boards', boardColumns, 'merge_target', 'TEXT DEFAULT NULL');
+};
+
 const ensureProjectsForSessionPaths = (db: Database): void => {
   if (!tableExists(db, 'sessions')) {
     return;
@@ -547,6 +557,7 @@ export const runMigrations = (db: Database) => {
     db.exec(KANBAN_BOARDS_TABLE_SCHEMA_SQL);
     db.exec(KANBAN_RELEASES_TABLE_SCHEMA_SQL);
     db.exec('CREATE INDEX IF NOT EXISTS idx_kanban_releases_project ON kanban_releases(project_id, created_at)');
+    addKanbanMergeColumns(db);
 
     db.exec('CREATE INDEX IF NOT EXISTS idx_session_ids_lookup ON sessions(session_id)');
     db.exec('CREATE INDEX IF NOT EXISTS idx_sessions_provider_session_id ON sessions(provider_session_id)');

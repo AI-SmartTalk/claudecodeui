@@ -37,5 +37,6 @@ export type {
   KanbanCommentRow,
   KanbanConnectorRow,
   KanbanExternalCardInput,
+  KanbanMergeStatus,
   KanbanReleaseRow,
 } from './repositories/kanban.db.js';

@@ -58,6 +58,7 @@ export function KanbanPanel({ selectedProject, isVisible, onOpenSession }: Kanba
     cards,
     settings,
     releaseCount,
+    mergeStates,
     isLoading,
     error,
     refresh,
@@ -323,6 +324,7 @@ export function KanbanPanel({ selectedProject, isVisible, onOpenSession }: Kanba
                     <KanbanCardTile
                       key={card.id}
                       card={card}
+                      mergeState={mergeStates[card.id] ?? null}
                       onOpen={() => setDialogTarget({ cardId: card.id })}
                       onMove={(target) => void moveCard(card.id, target)}
                     />

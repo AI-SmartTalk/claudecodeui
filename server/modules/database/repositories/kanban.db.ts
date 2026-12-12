@@ -12,6 +12,12 @@ export type KanbanColumnKey = 'backlog' | 'todo' | 'in_progress' | 'review' | 'd
  */
 export type KanbanAgentStatus = 'idle' | 'queued' | 'running' | 'failed' | 'blocked';
 
+/**
+ * How the card's last merge from the board went: merged, resolving (an agent
+ * is fixing the conflicts) or failed. NULL = never merged from the board.
+ */
+export type KanbanMergeStatus = 'merged' | 'resolving' | 'failed';
+
 /** Who wrote a comment on a card. */
 export type KanbanCommentAuthor = 'user' | 'agent' | 'system';
 
@@ -35,6 +41,10 @@ export type KanbanCardRow = {
   external_updated_at: string | null;
   external_meta: string | null;
   release_id: string | null;
+  work_branch: string | null;
+  merge_target: string | null;
+  merge_status: KanbanMergeStatus | null;
+  merge_error: string | null;
   created_at: string;
   updated_at: string;
 };
@@ -45,6 +55,7 @@ export type KanbanBoardRow = {
   autopilot: number;
   paused_until: string | null;
   pause_reason: string | null;
+  merge_target: string | null;
   updated_at: string | null;
 };
 
@@ -108,7 +119,10 @@ export type KanbanCommentRow = {
 
 const CARD_COLUMNS =
   'id, project_id, title, description, column_key, position, provider, model, attachments, agent_status, agent_error, '
-  + 'source, external_id, external_key, external_url, external_status, external_updated_at, external_meta, release_id, created_at, updated_at';
+  + 'source, external_id, external_key, external_url, external_status, external_updated_at, external_meta, release_id, '
+  + 'work_branch, merge_target, merge_status, merge_error, created_at, updated_at';
+
+const BOARD_COLUMNS = 'project_id, autopilot, paused_until, pause_reason, merge_target, updated_at';
 
 const CONNECTOR_COLUMNS =
   'project_id, type, config, secret, enabled, last_sync_at, last_sync_error, last_sync_count, created_at, updated_at';
@@ -128,6 +142,10 @@ type KanbanCardPatch = Partial<{
   agentStatus: KanbanAgentStatus;
   agentError: string | null;
   externalStatus: string | null;
+  workBranch: string | null;
+  mergeTarget: string | null;
+  mergeStatus: KanbanMergeStatus | null;
+  mergeError: string | null;
 }>;
 
 const PATCH_COLUMN_BY_FIELD: Record<keyof KanbanCardPatch, string> = {
@@ -141,6 +159,10 @@ const PATCH_COLUMN_BY_FIELD: Record<keyof KanbanCardPatch, string> = {
   agentStatus: 'agent_status',
   agentError: 'agent_error',
   externalStatus: 'external_status',
+  workBranch: 'work_branch',
+  mergeTarget: 'merge_target',
+  mergeStatus: 'merge_status',
+  mergeError: 'merge_error',
 };
 
 // kanbanDb: used by the Kanban module to persist project boards, the
@@ -483,16 +505,16 @@ export const kanbanDb = {
   /** The board's settings; a project never configured reads as autopilot off, not paused. */
   getBoard(projectId: string): KanbanBoardRow {
     const row = getConnection()
-      .prepare('SELECT project_id, autopilot, paused_until, pause_reason, updated_at FROM kanban_boards WHERE project_id = ?')
+      .prepare(`SELECT ${BOARD_COLUMNS} FROM kanban_boards WHERE project_id = ?`)
       .get(projectId) as KanbanBoardRow | undefined;
-    return row ?? { project_id: projectId, autopilot: 0, paused_until: null, pause_reason: null, updated_at: null };
+    return row ?? { project_id: projectId, autopilot: 0, paused_until: null, pause_reason: null, merge_target: null, updated_at: null };
   },
 
   /** Boards the runner must look after on its timer: autopilot on, or paused. */
   listActiveBoards(): KanbanBoardRow[] {
     return getConnection()
       .prepare(
-        `SELECT project_id, autopilot, paused_until, pause_reason, updated_at FROM kanban_boards
+        `SELECT ${BOARD_COLUMNS} FROM kanban_boards
          WHERE autopilot = 1 OR paused_until IS NOT NULL`,
       )
       .all() as KanbanBoardRow[];
@@ -501,23 +523,25 @@ export const kanbanDb = {
   /** Updates board settings; omitted fields keep their value, `null` clears the pause. */
   saveBoard(
     projectId: string,
-    patch: Partial<{ autopilot: boolean; pausedUntil: string | null; pauseReason: string | null }>,
+    patch: Partial<{ autopilot: boolean; pausedUntil: string | null; pauseReason: string | null; mergeTarget: string | null }>,
   ): KanbanBoardRow {
     const current = kanbanDb.getBoard(projectId);
+    const mergeTarget = patch.mergeTarget === undefined ? current.merge_target : patch.mergeTarget;
     const autopilot = patch.autopilot === undefined ? current.autopilot : (patch.autopilot ? 1 : 0);
     const pausedUntil = patch.pausedUntil === undefined ? current.paused_until : patch.pausedUntil;
     const pauseReason = patch.pauseReason === undefined ? current.pause_reason : patch.pauseReason;
     getConnection()
       .prepare(
-        `INSERT INTO kanban_boards (project_id, autopilot, paused_until, pause_reason)
-         VALUES (?, ?, ?, ?)
+        `INSERT INTO kanban_boards (project_id, autopilot, paused_until, pause_reason, merge_target)
+         VALUES (?, ?, ?, ?, ?)
          ON CONFLICT(project_id) DO UPDATE SET
            autopilot = excluded.autopilot,
            paused_until = excluded.paused_until,
            pause_reason = excluded.pause_reason,
+           merge_target = excluded.merge_target,
            updated_at = CURRENT_TIMESTAMP`,
       )
-      .run(projectId, autopilot, pausedUntil, pauseReason);
+      .run(projectId, autopilot, pausedUntil, pauseReason, mergeTarget);
     return kanbanDb.getBoard(projectId);
   },
 

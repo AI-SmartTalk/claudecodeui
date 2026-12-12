@@ -555,6 +555,45 @@
       "empty": "No delivery closed yet.",
       "cardCount_one": "{{count}} card",
       "cardCount_other": "{{count}} cards"
+    },
+    "merge": {
+      "title": "Merge",
+      "badge": {
+        "onTarget": "On {{target}}",
+        "merged": "Merged into {{target}}",
+        "pending_one": "{{count}} commit to merge",
+        "pending_other": "{{count}} commits to merge",
+        "resolving": "Agent resolving conflicts",
+        "conflict": "Unresolved conflicts"
+      },
+      "state": {
+        "onTarget": "Work done directly on {{target}}",
+        "merged": "Merged into {{target}}",
+        "pending_one": "{{count}} commit not yet in {{target}}",
+        "pending_other": "{{count}} commits not yet in {{target}}",
+        "resolving": "Conflicts — the agent is merging into {{target}}",
+        "conflict": "Conflicts not resolved yet",
+        "unknown": "Pick the branch to merge"
+      },
+      "resolvingHint": "Follow its progress above; the card comes back to \"To test\" when it is done.",
+      "source": "Branch to merge",
+      "target": "Into",
+      "pickBranch": "Branch…",
+      "sourceGuessed": "The agent's branch was not recorded for this card: this is the branch currently checked out.",
+      "moreCommits": "+{{count}} more",
+      "unpushed_one": "{{target}}: {{count}} commit not pushed to {{upstream}}",
+      "unpushed_other": "{{target}}: {{count}} commits not pushed to {{upstream}}",
+      "upToDate": "{{target}} is up to date with {{upstream}}",
+      "retry": "Retry the merge",
+      "action": "Merge into {{target}}",
+      "push": "Push to {{upstream}}",
+      "conflictHint": "If there are conflicts, the card's agent is launched to resolve them.",
+      "agentBusy": "The agent is still working: merge once it is done.",
+      "done": "Merged into {{target}} ({{commit}}).",
+      "pushed": "Pushed.",
+      "already": "Already in {{target}}: nothing to do.",
+      "conflicts": "Conflicts on {{files}}: the agent is on it.",
+      "pushFailed": "Push failed:"
     }
   }
 }

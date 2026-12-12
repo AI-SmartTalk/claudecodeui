@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { api, readApiJson } from '@/shared/api';
-import type { KanbanCard, KanbanColumnKey } from '@/shared/types';
+import type { KanbanBoardSettings, KanbanCard, KanbanColumnKey } from '@/shared/types';
 
 /**
  * How often the board refreshes while it is on screen. The agent moves cards
@@ -10,7 +10,11 @@ import type { KanbanCard, KanbanColumnKey } from '@/shared/types';
  */
 const BOARD_POLL_INTERVAL_MS = 4000;
 
-type BoardResponse = { data: { columns: KanbanColumnKey[]; cards: KanbanCard[] } };
+type BoardResponse = {
+  data: { columns: KanbanColumnKey[]; cards: KanbanCard[]; settings: KanbanBoardSettings; releaseCount: number };
+};
+
+const DEFAULT_SETTINGS: KanbanBoardSettings = { autopilot: false, pausedUntil: null, pauseReason: null };
 
 /** Loads one project's board, keeps it fresh while visible, and exposes the card moves. */
 export function useKanbanBoard(projectId: string | null, isVisible: boolean) {
@@ -18,6 +22,10 @@ export function useKanbanBoard(projectId: string | null, isVisible: boolean) {
   const [cards, setCards] = useState<KanbanCard[]>([]);
   // True only until the first read of a project lands, so polls never flash a spinner.
   const [isLoading, setIsLoading] = useState(true);
+  // Autopilot and pause as last read; the server changes the pause on its own, so it is polled with the cards.
+  const [settings, setSettings] = useState<KanbanBoardSettings>(DEFAULT_SETTINGS);
+  // How many deliveries were closed, for the "Deliveries" button; also server-owned.
+  const [releaseCount, setReleaseCount] = useState(0);
   // The last load failure, shown above the board until a read succeeds.
   const [error, setError] = useState<string | null>(null);
   // Ignores a response for a project the user has since navigated away from.
@@ -34,6 +42,8 @@ export function useKanbanBoard(projectId: string | null, isVisible: boolean) {
         return;
       }
       setCards(body.data.cards);
+      setSettings(body.data.settings ?? DEFAULT_SETTINGS);
+      setReleaseCount(body.data.releaseCount ?? 0);
       setError(null);
     } catch (loadError) {
       if (requestedProjectRef.current === projectId) {
@@ -48,6 +58,8 @@ export function useKanbanBoard(projectId: string | null, isVisible: boolean) {
 
   useEffect(() => {
     setCards([]);
+    setSettings(DEFAULT_SETTINGS);
+    setReleaseCount(0);
     setIsLoading(true);
     void refresh();
   }, [refresh]);
@@ -87,5 +99,54 @@ export function useKanbanBoard(projectId: string | null, isVisible: boolean) {
     return body.data.queued;
   }, [projectId, refresh]);
 
-  return { cards, isLoading, error, refresh, moveCard, queueColumn };
+  /** Turns autopilot on or off; on, the agent starts the top "to do" card right away. */
+  const setAutopilot = useCallback(async (enabled: boolean) => {
+    if (!projectId) {
+      return;
+    }
+    setSettings((current) => ({ ...current, autopilot: enabled }));
+    try {
+      await readApiJson(await api.kanban.updateSettings(projectId, { autopilot: enabled }));
+    } catch (settingsError) {
+      setError(settingsError instanceof Error ? settingsError.message : String(settingsError));
+    }
+    await refresh();
+  }, [projectId, refresh]);
+
+  /** Ends a usage-limit pause now and resumes the blocked cards. */
+  const resumeBoard = useCallback(async () => {
+    if (!projectId) {
+      return;
+    }
+    try {
+      await readApiJson(await api.kanban.resume(projectId));
+    } catch (resumeError) {
+      setError(resumeError instanceof Error ? resumeError.message : String(resumeError));
+    }
+    await refresh();
+  }, [projectId, refresh]);
+
+  /** Closes the done cards into a delivery; resolves to how many cards it holds. */
+  const closeRelease = useCallback(async (name: string | null): Promise<number> => {
+    if (!projectId) {
+      return 0;
+    }
+    const body = await readApiJson<{ data: { cardCount: number } }>(await api.kanban.closeRelease(projectId, { name }));
+    await refresh();
+    return body.data.cardCount;
+  }, [projectId, refresh]);
+
+  return {
+    cards,
+    settings,
+    releaseCount,
+    isLoading,
+    error,
+    refresh,
+    moveCard,
+    queueColumn,
+    setAutopilot,
+    resumeBoard,
+    closeRelease,
+  };
 }

@@ -5,8 +5,12 @@ import { getConnection } from '@/modules/database/connection.js';
 /** The fixed columns of a project board, in display order. */
 export type KanbanColumnKey = 'backlog' | 'todo' | 'in_progress' | 'review' | 'done';
 
-/** What the card knows of its agent; see the schema comment on `kanban_cards`. */
-export type KanbanAgentStatus = 'idle' | 'queued' | 'running' | 'failed';
+/**
+ * What the card knows of its agent; see the schema comment on `kanban_cards`.
+ * `blocked` = its run hit the provider's usage limit: the card waits, in "to
+ * do", for the board's pause to end (or for a manual resume).
+ */
+export type KanbanAgentStatus = 'idle' | 'queued' | 'running' | 'failed' | 'blocked';
 
 /** Who wrote a comment on a card. */
 export type KanbanCommentAuthor = 'user' | 'agent' | 'system';
@@ -30,8 +34,27 @@ export type KanbanCardRow = {
   external_status: string | null;
   external_updated_at: string | null;
   external_meta: string | null;
+  release_id: string | null;
   created_at: string;
   updated_at: string;
+};
+
+/** A project's board settings; see the schema comment on `kanban_boards`. */
+export type KanbanBoardRow = {
+  project_id: string;
+  autopilot: number;
+  paused_until: string | null;
+  pause_reason: string | null;
+  updated_at: string | null;
+};
+
+/** A closed delivery, with how many cards it holds. */
+export type KanbanReleaseRow = {
+  id: string;
+  project_id: string;
+  name: string;
+  created_at: string;
+  card_count: number;
 };
 
 export type KanbanConnectorRow = {
@@ -85,7 +108,7 @@ export type KanbanCommentRow = {
 
 const CARD_COLUMNS =
   'id, project_id, title, description, column_key, position, provider, model, attachments, agent_status, agent_error, '
-  + 'source, external_id, external_key, external_url, external_status, external_updated_at, external_meta, created_at, updated_at';
+  + 'source, external_id, external_key, external_url, external_status, external_updated_at, external_meta, release_id, created_at, updated_at';
 
 const CONNECTOR_COLUMNS =
   'project_id, type, config, secret, enabled, last_sync_at, last_sync_error, last_sync_count, created_at, updated_at';
@@ -123,11 +146,12 @@ const PATCH_COLUMN_BY_FIELD: Record<keyof KanbanCardPatch, string> = {
 // kanbanDb: used by the Kanban module to persist project boards, the
 // conversations linked to each card and each card's comment thread.
 export const kanbanDb = {
+  /** The cards on the board: everything not yet closed into a delivery. */
   listCards(projectId: string): KanbanCardRow[] {
     return getConnection()
       .prepare(
         `SELECT ${CARD_COLUMNS} FROM kanban_cards
-         WHERE project_id = ?
+         WHERE project_id = ? AND release_id IS NULL
          ORDER BY column_key, position ASC, created_at ASC`,
       )
       .all(projectId) as KanbanCardRow[];
@@ -154,7 +178,7 @@ export const kanbanDb = {
   /** The position just past the last card of a column, so a new card lands at the bottom. */
   nextPosition(projectId: string, columnKey: KanbanColumnKey): number {
     const row = getConnection()
-      .prepare('SELECT MAX(position) AS maxPosition FROM kanban_cards WHERE project_id = ? AND column_key = ?')
+      .prepare('SELECT MAX(position) AS maxPosition FROM kanban_cards WHERE project_id = ? AND column_key = ? AND release_id IS NULL')
       .get(projectId, columnKey) as { maxPosition: number | null };
     return (row.maxPosition ?? 0) + 1;
   },
@@ -454,6 +478,93 @@ export const kanbanDb = {
       existing.id,
     );
     return { card: kanbanDb.getCard(existing.id) as KanbanCardRow, outcome: 'updated' };
+  },
+
+  /** The board's settings; a project never configured reads as autopilot off, not paused. */
+  getBoard(projectId: string): KanbanBoardRow {
+    const row = getConnection()
+      .prepare('SELECT project_id, autopilot, paused_until, pause_reason, updated_at FROM kanban_boards WHERE project_id = ?')
+      .get(projectId) as KanbanBoardRow | undefined;
+    return row ?? { project_id: projectId, autopilot: 0, paused_until: null, pause_reason: null, updated_at: null };
+  },
+
+  /** Boards the runner must look after on its timer: autopilot on, or paused. */
+  listActiveBoards(): KanbanBoardRow[] {
+    return getConnection()
+      .prepare(
+        `SELECT project_id, autopilot, paused_until, pause_reason, updated_at FROM kanban_boards
+         WHERE autopilot = 1 OR paused_until IS NOT NULL`,
+      )
+      .all() as KanbanBoardRow[];
+  },
+
+  /** Updates board settings; omitted fields keep their value, `null` clears the pause. */
+  saveBoard(
+    projectId: string,
+    patch: Partial<{ autopilot: boolean; pausedUntil: string | null; pauseReason: string | null }>,
+  ): KanbanBoardRow {
+    const current = kanbanDb.getBoard(projectId);
+    const autopilot = patch.autopilot === undefined ? current.autopilot : (patch.autopilot ? 1 : 0);
+    const pausedUntil = patch.pausedUntil === undefined ? current.paused_until : patch.pausedUntil;
+    const pauseReason = patch.pauseReason === undefined ? current.pause_reason : patch.pauseReason;
+    getConnection()
+      .prepare(
+        `INSERT INTO kanban_boards (project_id, autopilot, paused_until, pause_reason)
+         VALUES (?, ?, ?, ?)
+         ON CONFLICT(project_id) DO UPDATE SET
+           autopilot = excluded.autopilot,
+           paused_until = excluded.paused_until,
+           pause_reason = excluded.pause_reason,
+           updated_at = CURRENT_TIMESTAMP`,
+      )
+      .run(projectId, autopilot, pausedUntil, pauseReason);
+    return kanbanDb.getBoard(projectId);
+  },
+
+  /**
+   * Closes every done card still on the board into a new delivery, in one
+   * transaction. Returns null (and creates nothing) when no card is done.
+   */
+  closeRelease(projectId: string, name: string): KanbanReleaseRow | null {
+    const db = getConnection();
+    const close = db.transaction(() => {
+      const pending = db
+        .prepare("SELECT COUNT(*) AS count FROM kanban_cards WHERE project_id = ? AND column_key = 'done' AND release_id IS NULL")
+        .get(projectId) as { count: number };
+      if (pending.count === 0) {
+        return null;
+      }
+      const id = randomUUID();
+      db.prepare('INSERT INTO kanban_releases (id, project_id, name) VALUES (?, ?, ?)').run(id, projectId, name);
+      db.prepare(
+        `UPDATE kanban_cards SET release_id = ?, updated_at = CURRENT_TIMESTAMP
+         WHERE project_id = ? AND column_key = 'done' AND release_id IS NULL`,
+      ).run(id, projectId);
+      return id;
+    });
+    const releaseId = close();
+    return releaseId ? kanbanDb.listReleases(projectId).find((release) => release.id === releaseId) ?? null : null;
+  },
+
+  /** A project's deliveries, newest first, with their card counts. */
+  listReleases(projectId: string): KanbanReleaseRow[] {
+    return getConnection()
+      .prepare(
+        `SELECT r.id, r.project_id, r.name, r.created_at, COUNT(c.id) AS card_count
+         FROM kanban_releases r
+         LEFT JOIN kanban_cards c ON c.release_id = r.id
+         WHERE r.project_id = ?
+         GROUP BY r.id
+         ORDER BY r.created_at DESC, r.rowid DESC`,
+      )
+      .all(projectId) as KanbanReleaseRow[];
+  },
+
+  /** The cards closed into one delivery, in board order. */
+  listReleaseCards(releaseId: string): KanbanCardRow[] {
+    return getConnection()
+      .prepare(`SELECT ${CARD_COLUMNS} FROM kanban_cards WHERE release_id = ? ORDER BY position ASC, created_at ASC`)
+      .all(releaseId) as KanbanCardRow[];
   },
 
   getConnector(projectId: string): KanbanConnectorRow | null {

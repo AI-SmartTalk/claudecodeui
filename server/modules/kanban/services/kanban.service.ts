@@ -1,12 +1,14 @@
 import { kanbanDb, projectsDb } from '@/modules/database/index.js';
 import type {
   KanbanAgentStatus,
+  KanbanBoardRow,
   KanbanCardRow,
   KanbanCardSessionRow,
   KanbanColumnKey,
   KanbanCommentAuthor,
   KanbanCommentRow,
   KanbanConnectorRow,
+  KanbanReleaseRow,
 } from '@/modules/database/index.js';
 import type { KanbanAgentRunner } from '@/modules/kanban/services/kanban-agent.service.js';
 import type { KanbanSyncService } from '@/modules/kanban/services/kanban-sync.service.js';
@@ -92,6 +94,23 @@ type KanbanCardDto = {
   updatedAt: string;
 };
 
+/** A board's settings as clients see them. */
+type KanbanBoardSettingsDto = {
+  /** "To do" is a work queue the agent empties on its own; finished cards go to "done". */
+  autopilot: boolean;
+  /** Set while a usage limit pauses the board: no card starts before this ISO time. */
+  pausedUntil: string | null;
+  pauseReason: string | null;
+};
+
+/** A closed delivery. */
+type KanbanReleaseDto = {
+  id: string;
+  name: string;
+  createdAt: string;
+  cardCount: number;
+};
+
 /** SQLite's CURRENT_TIMESTAMP is UTC without a zone; clients need ISO 8601. */
 function toIsoTimestamp(value: string | null): string {
   if (!value) {
@@ -157,6 +176,24 @@ function toExternalDto(row: KanbanCardRow): KanbanExternalDto | null {
     labels: Array.isArray(meta.labels) ? meta.labels.filter((label): label is string => typeof label === 'string') : [],
     assignee: text(meta.assignee),
   };
+}
+
+function toBoardSettingsDto(row: KanbanBoardRow): KanbanBoardSettingsDto {
+  const paused = Boolean(row.paused_until) && Date.parse(row.paused_until as string) > Date.now();
+  return {
+    autopilot: Boolean(row.autopilot),
+    pausedUntil: paused ? row.paused_until : null,
+    pauseReason: paused ? row.pause_reason : null,
+  };
+}
+
+function toReleaseDto(row: KanbanReleaseRow): KanbanReleaseDto {
+  return { id: row.id, name: row.name, createdAt: toIsoTimestamp(row.created_at), cardCount: row.card_count };
+}
+
+/** The default name of a delivery: its date, as the user would write it. */
+function defaultReleaseName(date: Date): string {
+  return `Livraison du ${date.toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' })}`;
 }
 
 function toConnectorDto(row: KanbanConnectorRow): KanbanConnectorDto {
@@ -267,7 +304,12 @@ function requireRunner(): KanbanAgentRunner {
  * which the server installs at boot with `setKanbanAgentRunner`.
  */
 export const kanbanService = {
-  listBoard(projectId: string): { columns: KanbanColumnKey[]; cards: KanbanCardDto[] } {
+  listBoard(projectId: string): {
+    columns: KanbanColumnKey[];
+    cards: KanbanCardDto[];
+    settings: KanbanBoardSettingsDto;
+    releaseCount: number;
+  } {
     requireProject(projectId);
     const sessionsByCard = new Map<string, KanbanCardSessionRow[]>();
     for (const row of kanbanDb.listProjectCardSessions(projectId)) {
@@ -283,7 +325,51 @@ export const kanbanService = {
       // Only the "to test" column shows the reply on the board; skip the read elsewhere.
       card.column_key === 'review' ? latestAgentReplyOf(kanbanDb.listComments(card.id)) : null,
     ));
-    return { columns: KANBAN_COLUMNS, cards };
+    return {
+      columns: KANBAN_COLUMNS,
+      cards,
+      settings: toBoardSettingsDto(kanbanDb.getBoard(projectId)),
+      releaseCount: kanbanDb.listReleases(projectId).length,
+    };
+  },
+
+  /** Changes the board's settings; turning autopilot on starts the next approved card. */
+  async updateSettings(projectId: string, input: { autopilot?: boolean }): Promise<KanbanBoardSettingsDto> {
+    requireProject(projectId);
+    if (input.autopilot !== undefined) {
+      if (agentRunner) {
+        await agentRunner.setAutopilot(projectId, input.autopilot);
+      } else {
+        kanbanDb.saveBoard(projectId, { autopilot: input.autopilot });
+      }
+    }
+    return toBoardSettingsDto(kanbanDb.getBoard(projectId));
+  },
+
+  /** Lifts a usage-limit pause now and resumes the blocked cards (the user says credits are back). */
+  async resumeBoard(projectId: string): Promise<KanbanBoardSettingsDto> {
+    requireProject(projectId);
+    await requireRunner().resumeBoard(projectId);
+    return toBoardSettingsDto(kanbanDb.getBoard(projectId));
+  },
+
+  /** Closes the board's done cards into a delivery; they leave the board and stay listed under it. */
+  closeRelease(projectId: string, input: { name: string | null }): KanbanReleaseDto {
+    requireProject(projectId);
+    const release = kanbanDb.closeRelease(projectId, input.name?.trim() || defaultReleaseName(new Date()));
+    if (!release) {
+      throw new AppError('Aucune carte en « Fait » à livrer.', { code: 'KANBAN_NOTHING_TO_RELEASE', statusCode: 409 });
+    }
+    return toReleaseDto(release);
+  },
+
+  /** The project's deliveries, newest first, each with its cards. */
+  listReleases(projectId: string): Array<KanbanReleaseDto & { cards: KanbanCardDto[] }> {
+    requireProject(projectId);
+    return kanbanDb.listReleases(projectId).map((release) => ({
+      ...toReleaseDto(release),
+      cards: kanbanDb.listReleaseCards(release.id).map(buildCardDto),
+    }));
   },
 
   getCard(cardId: string): KanbanCardDto & { comments: KanbanCommentDto[] } {
@@ -307,6 +393,9 @@ export const kanbanService = {
       model: input.model,
       attachments: input.attachments,
     });
+    if (card.column_key === 'todo') {
+      agentRunner?.wake(projectId);
+    }
     return buildCardDto(card);
   },
 
@@ -330,9 +419,15 @@ export const kanbanService = {
       // `undefined` leaves the model alone; `null` resets it to the default.
       model: input.model,
       attachments: input.attachments,
+      // Putting a failed card back in "to do" is asking for another try.
+      agentStatus: movesColumn && input.column === 'todo' && card.agent_status === 'failed' ? 'idle' : undefined,
+      agentError: movesColumn && input.column === 'todo' && card.agent_status === 'failed' ? null : undefined,
     }) as KanbanCardRow;
     if (movesColumn && syncService) {
       void syncService.onCardMoved(cardId, input.column as KanbanColumnKey);
+    }
+    if (movesColumn && input.column === 'todo') {
+      agentRunner?.wake(card.project_id);
     }
     return buildCardDto(updated);
   },

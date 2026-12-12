@@ -123,6 +123,49 @@ router.post(
   }),
 );
 
+/** Board settings: `autopilot` makes "to do" a queue the agent works through on its own. */
+router.patch(
+  '/projects/:projectId/settings',
+  asyncHandler(async (req: Request, res: Response) => {
+    const body = readBody(req);
+    const input: { autopilot?: boolean } = {};
+    if ('autopilot' in body) {
+      if (typeof body.autopilot !== 'boolean') throw invalid('autopilot must be a boolean.');
+      input.autopilot = body.autopilot;
+    }
+    res.json(createApiSuccessResponse(await kanbanService.updateSettings(readParam(req, 'projectId'), input)));
+  }),
+);
+
+/** Lifts a usage-limit pause now and resumes the blocked cards. */
+router.post(
+  '/projects/:projectId/resume',
+  asyncHandler(async (req: Request, res: Response) => {
+    res.json(createApiSuccessResponse(await kanbanService.resumeBoard(readParam(req, 'projectId'))));
+  }),
+);
+
+/** The project's deliveries, newest first, with their cards. */
+router.get(
+  '/projects/:projectId/releases',
+  asyncHandler(async (req: Request, res: Response) => {
+    res.json(createApiSuccessResponse(kanbanService.listReleases(readParam(req, 'projectId'))));
+  }),
+);
+
+/** Closes the done cards into a delivery; `name` defaults to the date. */
+router.post(
+  '/projects/:projectId/releases',
+  asyncHandler(async (req: Request, res: Response) => {
+    const body = readBody(req);
+    if (body.name !== undefined && body.name !== null && typeof body.name !== 'string') {
+      throw invalid('name must be a string.');
+    }
+    const name = typeof body.name === 'string' ? body.name.trim().slice(0, MAX_TITLE_LENGTH) : null;
+    res.status(201).json(createApiSuccessResponse(kanbanService.closeRelease(readParam(req, 'projectId'), { name })));
+  }),
+);
+
 /** Queues cards for the agent, one at a time: the given ids, or every card of a column (default: todo). */
 router.post(
   '/projects/:projectId/queue',

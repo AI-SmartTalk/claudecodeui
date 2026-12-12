@@ -292,8 +292,44 @@ CREATE TABLE IF NOT EXISTS kanban_cards (
     external_updated_at TEXT DEFAULT NULL,
     -- Display-only extras from the tracker (priority, type, labels, assignee) as JSON.
     external_meta TEXT DEFAULT NULL,
+    -- The delivery (kanban_releases) a done card was closed into; NULL while
+    -- the card is still on the board.
+    release_id TEXT DEFAULT NULL,
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (project_id) REFERENCES projects(project_id) ON DELETE CASCADE
+);
+`;
+
+/**
+ * Per-project board settings (one row per project, created on first write).
+ *
+ * \`autopilot\` makes the "to do" column a work queue: the agent picks its
+ * cards one at a time, on its own, and moves each finished one to "done".
+ * \`paused_until\` is set when a run hit the provider's usage limit: no card
+ * starts before that time, then the blocked cards are resumed. NULL = not paused.
+ */
+export const KANBAN_BOARDS_TABLE_SCHEMA_SQL = `
+CREATE TABLE IF NOT EXISTS kanban_boards (
+    project_id TEXT PRIMARY KEY NOT NULL,
+    autopilot BOOLEAN NOT NULL DEFAULT 0,
+    paused_until DATETIME DEFAULT NULL,
+    pause_reason TEXT DEFAULT NULL,
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (project_id) REFERENCES projects(project_id) ON DELETE CASCADE
+);
+`;
+
+/**
+ * A delivery: the done cards of a board closed together, so the board starts
+ * the next batch empty and past deliveries stay readable with their cards.
+ */
+export const KANBAN_RELEASES_TABLE_SCHEMA_SQL = `
+CREATE TABLE IF NOT EXISTS kanban_releases (
+    id TEXT PRIMARY KEY NOT NULL,
+    project_id TEXT NOT NULL,
+    name TEXT NOT NULL,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (project_id) REFERENCES projects(project_id) ON DELETE CASCADE
 );
 `;

@@ -286,7 +286,8 @@
     "status": {
       "running": "L'agent travaille",
       "queued": "En file",
-      "failed": "Échec"
+      "failed": "Échec",
+      "blocked": "À reprendre"
     },
     "fields": {
       "column": "Colonne",
@@ -345,7 +346,9 @@
       "review_one": "{{count}} à tester",
       "review_other": "{{count}} à tester",
       "idle_one": "{{count}} carte",
-      "idle_other": "{{count}} cartes"
+      "idle_other": "{{count}} cartes",
+      "blocked_one": "{{count}} à reprendre",
+      "blocked_other": "{{count}} à reprendre"
     },
     "empty": {
       "backlog": "Idées et tickets pas encore planifiés.",
@@ -405,6 +408,29 @@
       "running": "Préparation des cartes : {{prompt}}",
       "finished": "Préparation terminée : les nouvelles cartes sont dans le Backlog.",
       "openConversation": "Ouvrir la conversation"
+    },
+    "blockedNotice": "Interrompue — l'agent la reprendra dès que possible.",
+    "resumeNow": "Reprendre maintenant",
+    "autopilot": {
+      "label": "Pilote auto",
+      "hint": "L'agent traite « À faire » tout seul, une carte par conversation, et passe chaque carte terminée en « Fait »."
+    },
+    "paused": {
+      "message": "En pause : la limite d'usage du fournisseur est atteinte. L'agent reprendra tout seul à {{time}}.",
+      "resume": "Reprendre maintenant"
+    },
+    "releases": {
+      "button": "Livraisons",
+      "title": "Livraisons",
+      "subtitle": "Clôturez la colonne « Fait » en une livraison : ses cartes quittent le tableau et restent consultables ici.",
+      "closeTitle_one": "Nouvelle livraison — {{count}} carte en « Fait »",
+      "closeTitle_other": "Nouvelle livraison — {{count}} cartes en « Fait »",
+      "namePlaceholder": "Nom (par défaut : la date du jour)",
+      "close": "Clôturer la livraison",
+      "closeShort": "Livrer",
+      "empty": "Aucune livraison clôturée pour le moment.",
+      "cardCount_one": "{{count}} carte",
+      "cardCount_other": "{{count}} cartes"
     }
   }
 }

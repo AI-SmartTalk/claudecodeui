@@ -1781,8 +1781,12 @@ export type DefaultModelMap = Partial<Record<LLMProvider, string>>;
 /** One column of a project's kanban board, in the fixed order the server returns. */
 export type KanbanColumnKey = 'backlog' | 'todo' | 'in_progress' | 'review' | 'done';
 
-/** What a card knows of its agent: idle, waiting in the project queue, working, or failed on its last run. */
-export type KanbanAgentStatus = 'idle' | 'queued' | 'running' | 'failed';
+/**
+ * What a card knows of its agent: idle, waiting in the project queue, working,
+ * failed on its last run, or blocked (stopped by the provider's usage limit or
+ * a restart, resumed automatically once the board's pause ends).
+ */
+export type KanbanAgentStatus = 'idle' | 'queued' | 'running' | 'failed' | 'blocked';
 
 /** A conversation linked to a card; the newest existing one is the card's active conversation. */
 export type KanbanCardSession = {
@@ -1881,6 +1885,24 @@ export type KanbanTrackerStatus = {
   name: string;
   category: string;
   column: KanbanColumnKey;
+};
+
+/** A board's settings: autopilot, and the usage-limit pause while one is in effect. */
+export type KanbanBoardSettings = {
+  /** "To do" is a queue the agent works through on its own, moving finished cards to "done". */
+  autopilot: boolean;
+  /** ISO time before which no card starts (provider usage limit); null when not paused. */
+  pausedUntil: string | null;
+  pauseReason: string | null;
+};
+
+/** A closed delivery: the done cards closed together, newest first in the list. */
+export type KanbanRelease = {
+  id: string;
+  name: string;
+  createdAt: string;
+  cardCount: number;
+  cards: KanbanCard[];
 };
 
 /** A card with its comment thread, as the card detail view loads it. */

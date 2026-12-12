@@ -410,7 +410,8 @@
     "status": {
       "running": "Agent working",
       "queued": "Queued",
-      "failed": "Failed"
+      "failed": "Failed",
+      "blocked": "To resume"
     },
     "fields": {
       "column": "Column",
@@ -469,7 +470,9 @@
       "review_one": "{{count}} to test",
       "review_other": "{{count}} to test",
       "idle_one": "{{count}} card",
-      "idle_other": "{{count}} cards"
+      "idle_other": "{{count}} cards",
+      "blocked_one": "{{count}} to resume",
+      "blocked_other": "{{count}} to resume"
     },
     "empty": {
       "backlog": "Ideas and tickets not planned yet.",
@@ -529,6 +532,29 @@
       "running": "Preparing cards: {{prompt}}",
       "finished": "Preparation finished — new cards are in the backlog.",
       "openConversation": "Open the conversation"
+    },
+    "blockedNotice": "Interrupted — the agent will pick it up again as soon as it can.",
+    "resumeNow": "Resume now",
+    "autopilot": {
+      "label": "Autopilot",
+      "hint": "The agent works through \"To do\" on its own, one card per conversation, and moves each finished card to \"Done\"."
+    },
+    "paused": {
+      "message": "Paused: the provider's usage limit is reached. The agent resumes on its own at {{time}}.",
+      "resume": "Resume now"
+    },
+    "releases": {
+      "button": "Deliveries",
+      "title": "Deliveries",
+      "subtitle": "Close the \"Done\" column into a delivery: its cards leave the board and stay listed here.",
+      "closeTitle_one": "New delivery — {{count}} card in \"Done\"",
+      "closeTitle_other": "New delivery — {{count}} cards in \"Done\"",
+      "namePlaceholder": "Name (defaults to today's date)",
+      "close": "Close the delivery",
+      "closeShort": "Deliver",
+      "empty": "No delivery closed yet.",
+      "cardCount_one": "{{count}} card",
+      "cardCount_other": "{{count}} cards"
     }
   }
 }

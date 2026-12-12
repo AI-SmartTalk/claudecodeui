@@ -1,6 +1,18 @@
 import { kanbanDb } from '@/modules/database/index.js';
-import type { KanbanCardRow, KanbanColumnKey, KanbanCommentRow } from '@/modules/database/index.js';
+import type { KanbanBoardRow, KanbanCardRow, KanbanColumnKey, KanbanCommentRow } from '@/modules/database/index.js';
 import { AppError } from '@/shared/utils.js';
+
+/**
+ * How a finished run really ended, read from its event stream. A provider
+ * reports most failures (including a usage limit) as events rather than by
+ * throwing, so the turn's own promise resolves as if all went well.
+ */
+export type KanbanRunOutcome = {
+  /** The run failed (non-zero exit, error event); null when it completed. */
+  error: string | null;
+  /** Set when the failure is the provider's usage limit; `resetAt` is ISO 8601 or null when unknown. */
+  usageLimit: { resetAt: string | null; message: string } | null;
+};
 
 /**
  * Everything the agent runner needs from the rest of the app, injected so the
@@ -29,6 +41,10 @@ export type KanbanAgentDependencies = {
   onCardMoved?(cardId: string, column: KanbanColumnKey): void;
   /** Mirrors the agent's final reply to the card's external ticket, if any. */
   onAgentReply?(cardId: string, body: string): void;
+  /** How the run that just settled ended; absent = trust the turn's own result. */
+  readRunOutcome?(sessionId: string): KanbanRunOutcome;
+  /** The clock, injectable for tests. */
+  now?(): Date;
 };
 
 /** What a run was asked to do. */
@@ -73,6 +89,114 @@ function buildPlanningPrompt(request: string): string {
 /** Longest agent reply copied onto the card; the full one is in the conversation. */
 const MAX_AGENT_COMMENT_LENGTH = 8000;
 
+/** How often the runner looks after autopilot and paused boards (new "to do" cards, a pause that ended). */
+const AUTOPILOT_TICK_MS = 30_000;
+
+/** When a usage limit gives no reset time, the blocked cards are retried after this long. */
+const USAGE_LIMIT_FALLBACK_RETRY_MS = 30 * 60_000;
+
+/** Phrases only a usage-limit notice uses: safe to look for even in the agent's own last words. */
+const STRONG_USAGE_LIMIT_PATTERN = /usage limit reached|hit your (?:usage )?limit|limit reached\s*[·∙•|-]?\s*resets|out of (?:extra )?usage|credit balance is too low/i;
+/** Broader phrases, trusted only in the error events of a failed run: a reply may legitimately talk about rate limits. */
+const WEAK_USAGE_LIMIT_PATTERN = /rate.?limit|quota|insufficient.?credit|too many requests|\b429\b/i;
+/** A reply longer than this is the agent talking, not a limit notice. */
+const MAX_LIMIT_NOTICE_LENGTH = 400;
+
+const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+
+/** The wall-clock fields of `date` in `timeZone` (the server's zone when undefined or unknown). */
+function wallClock(date: Date, timeZone: string | undefined) {
+  let format: Intl.DateTimeFormat;
+  try {
+    format = new Intl.DateTimeFormat('en-US', {
+      timeZone, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric',
+    });
+  } catch {
+    format = new Intl.DateTimeFormat('en-US', {
+      hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric',
+    });
+  }
+  const parts = Object.fromEntries(format.formatToParts(date).map((part) => [part.type, part.value]));
+  return { year: Number(parts.year), month: Number(parts.month) - 1, day: Number(parts.day), hour: Number(parts.hour), minute: Number(parts.minute) };
+}
+
+/**
+ * Reads the reset time out of a limit notice: `…limit reached|1765540800`
+ * (epoch), or `resets 3pm`, `resets 10:30pm (Europe/Paris)`, `resets Dec 14,
+ * 3pm`. The wall time is turned into an instant by its distance from the
+ * current wall time in that zone, which sidesteps zone-offset arithmetic.
+ */
+function parseResetTime(text: string, now: Date): string | null {
+  const epoch = /limit reached\|(\d{10,13})/i.exec(text);
+  if (epoch) {
+    const value = Number(epoch[1]);
+    return new Date(epoch[1].length > 10 ? value : value * 1000).toISOString();
+  }
+  const match = /resets?\s+(?:at\s+)?(?:([a-z]{3})[a-z]*\.?\s+(\d{1,2}),?\s+(?:at\s+)?)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)?(?:\s*\(([^)]+)\))?/i.exec(text);
+  if (!match) {
+    return null;
+  }
+  const [, monthName, dayText, hourText, minuteText, meridiem, zone] = match;
+  let hour = Number(hourText);
+  if (meridiem) {
+    hour = (hour % 12) + (meridiem.toLowerCase() === 'pm' ? 12 : 0);
+  }
+  const minute = minuteText ? Number(minuteText) : 0;
+  if (hour > 23 || minute > 59) {
+    return null;
+  }
+  const current = wallClock(now, zone?.trim());
+  const currentWall = Date.UTC(current.year, current.month, current.day, current.hour, current.minute);
+  const monthIndex = monthName ? MONTHS.indexOf(monthName.toLowerCase()) : -1;
+  let targetWall: number;
+  if (monthIndex >= 0 && dayText) {
+    targetWall = Date.UTC(current.year, monthIndex, Number(dayText), hour, minute);
+    if (targetWall <= currentWall) {
+      targetWall = Date.UTC(current.year + 1, monthIndex, Number(dayText), hour, minute);
+    }
+  } else {
+    targetWall = Date.UTC(current.year, current.month, current.day, hour, minute);
+    if (targetWall <= currentWall) {
+      targetWall += 24 * 60 * 60_000;
+    }
+  }
+  return new Date(now.getTime() + (targetWall - currentWall)).toISOString();
+}
+
+/**
+ * Tells whether a run stopped on the provider's usage limit, from its error
+ * events and its final reply, and when the limit resets.
+ *
+ * Used by the Kanban module to classify a finished card run: a limit blocks
+ * the card and pauses the board instead of failing the card.
+ */
+export function detectUsageLimit(
+  input: { errors: string[]; finalReply: string | null; failed: boolean },
+  now: Date,
+): { resetAt: string | null; message: string } | null {
+  const candidates = input.errors.filter((text) => (
+    STRONG_USAGE_LIMIT_PATTERN.test(text) || (input.failed && WEAK_USAGE_LIMIT_PATTERN.test(text))
+  ));
+  const reply = input.finalReply?.trim() ?? '';
+  if (reply && reply.length <= MAX_LIMIT_NOTICE_LENGTH && STRONG_USAGE_LIMIT_PATTERN.test(reply)) {
+    candidates.push(reply);
+  }
+  if (candidates.length === 0) {
+    return null;
+  }
+  const resetAt = candidates.map((text) => parseResetTime(text, now)).find(Boolean) ?? null;
+  return { resetAt, message: candidates[0].trim().slice(0, 500) };
+}
+
+/** Whether a board is paused right now (a past deadline counts as no longer paused). */
+function isBoardPaused(board: KanbanBoardRow, now: Date): boolean {
+  return Boolean(board.paused_until) && Date.parse(board.paused_until as string) > now.getTime();
+}
+
+function formatResumeTime(iso: string): string {
+  return new Date(iso).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' });
+}
+
 function readAttachments(raw: string): unknown[] {
   try {
     const parsed: unknown = JSON.parse(raw);
@@ -93,10 +217,20 @@ function describeComments(comments: KanbanCommentRow[]): string {
  * the closing instructions are what make the reply usable as the card's
  * "what to test" comment.
  */
-function buildBriefPrompt(card: KanbanCardRow, comments: KanbanCommentRow[]): string {
+function buildBriefPrompt(
+  card: KanbanCardRow,
+  comments: KanbanCommentRow[],
+  context: { autopilot: boolean; resumed: boolean } = { autopilot: false, resumed: false },
+): string {
   const sections = [
     `Tu travailles sur la carte Kanban « ${card.title} » de ce projet.`,
   ];
+  if (context.resumed) {
+    sections.push(
+      'Une tentative précédente sur cette carte a été interrompue (limite d\'usage du fournisseur ou redémarrage). '
+      + 'Regarde d\'abord l\'état du dépôt et de cette conversation, et reprends là où le travail s\'était arrêté plutôt que de tout recommencer.',
+    );
+  }
   if (card.description.trim()) {
     sections.push(`## Description\n\n${card.description.trim()}`);
   }
@@ -113,6 +247,17 @@ function buildBriefPrompt(card: KanbanCardRow, comments: KanbanCommentRow[]): st
       'Si tu as pris des captures d\'écran, mets-les dans ta réponse en lien markdown.',
     ].join('\n'),
   );
+  if (context.autopilot) {
+    sections.push(
+      [
+        '## Livraison',
+        '',
+        'Le tableau est en pilote automatique : personne ne validera avant la fin, et la carte passera directement en « Fait ».',
+        'Une fois la tâche réalisée, applique le processus de fin de tâche défini par les instructions du projet (CLAUDE.md, AGENTS.md) : vérifications de qualité, commit, push.',
+        'Ne traite que cette carte : les autres seront confiées à d\'autres conversations.',
+      ].join('\n'),
+    );
+  }
   return sections.join('\n\n');
 }
 
@@ -135,11 +280,20 @@ function buildFollowUpPrompt(card: KanbanCardRow, comments: KanbanCommentRow[]):
  *
  * Consumed by the Kanban service (routes) and started by the server at boot.
  * The card is the source of truth for what was asked: `agent_status` moves
- * idle/queued → running → idle (column: review) or failed (column: todo), and
+ * idle/queued → running → idle (column: review, or done on an autopilot
+ * board), failed (column: todo) or blocked (usage limit, column: todo), and
  * every transition back from running is conditional on the card still being
  * running, so a stop or a newer run is never overwritten by a late settle.
+ *
+ * On an autopilot board the "to do" column is the work queue: whenever no
+ * card of the project runs, the next one is started, top of the column first.
+ * A usage limit pauses the board until the limit resets; the blocked card is
+ * then resumed first, in its own conversation.
  */
 export function createKanbanAgentRunner(dependencies: KanbanAgentDependencies) {
+  const now = () => dependencies.now?.() ?? new Date();
+  /** The autopilot timer; null when the loop is not started (tests, before boot). */
+  let tick: ReturnType<typeof setInterval> | null = null;
   /** Recent planning runs per project, newest first (in memory: they are only a progress strip). */
   const plans = new Map<string, KanbanPlan[]>();
 
@@ -182,6 +336,22 @@ export function createKanbanAgentRunner(dependencies: KanbanAgentDependencies) {
       return;
     }
 
+    let outcome: KanbanRunOutcome = { error: null, usageLimit: null };
+    if (result.started && dependencies.readRunOutcome) {
+      try {
+        outcome = dependencies.readRunOutcome(sessionId);
+      } catch {
+        // Unknown outcome: fall back to the turn's own result.
+      }
+    }
+    if (outcome.usageLimit) {
+      blockForUsageLimit(card, sessionId, outcome.usageLimit);
+      return;
+    }
+    if (result.started && !result.error && outcome.error) {
+      result = { started: true, error: outcome.error };
+    }
+
     if (!result.started || result.error) {
       if (!result.started) {
         // Never reached the agent: the comments it was carrying are still owed.
@@ -202,7 +372,9 @@ export function createKanbanAgentRunner(dependencies: KanbanAgentDependencies) {
       return;
     }
 
-    const doneColumn = card.column_key === 'in_progress' ? 'review' as const : undefined;
+    // On autopilot nobody tests in between: the agent delivered (commit, push) and the card is done.
+    const finishedColumn = kanbanDb.getBoard(card.project_id).autopilot ? 'done' as const : 'review' as const;
+    const doneColumn = card.column_key === 'in_progress' ? finishedColumn : undefined;
     const transitioned = kanbanDb.transitionAgentStatus(cardId, 'running', {
       agentStatus: 'idle',
       agentError: null,
@@ -242,6 +414,44 @@ export function createKanbanAgentRunner(dependencies: KanbanAgentDependencies) {
   }
 
   /**
+   * A run stopped on the provider's usage limit: the card goes back to the top
+   * of "to do" as blocked, and the whole board pauses until the limit resets
+   * (every other card would hit the same wall). The timer resumes it then.
+   */
+  function blockForUsageLimit(card: KanbanCardRow, sessionId: string, limit: { resetAt: string | null; message: string }): void {
+    const blockedColumn = card.column_key === 'in_progress' ? 'todo' as const : undefined;
+    const reason = `Limite d'usage du fournisseur atteinte : ${limit.message}`;
+    const transitioned = kanbanDb.transitionAgentStatus(card.id, 'running', {
+      agentStatus: 'blocked',
+      agentError: reason,
+      columnKey: blockedColumn,
+    });
+    if (!transitioned) {
+      return;
+    }
+    notifyMove(card.id, card.column_key, blockedColumn);
+    if (blockedColumn) {
+      // Back at the top of the column: it is the next card to resume.
+      const topPosition = Math.min(0, ...kanbanDb.listCards(card.project_id)
+        .filter((candidate) => candidate.column_key === 'todo' && candidate.id !== card.id)
+        .map((candidate) => candidate.position)) - 1;
+      kanbanDb.updateCard(card.id, { position: topPosition });
+    }
+
+    const resumeAt = limit.resetAt ?? new Date(now().getTime() + USAGE_LIMIT_FALLBACK_RETRY_MS).toISOString();
+    const board = kanbanDb.getBoard(card.project_id);
+    const pausedUntil = board.paused_until && Date.parse(board.paused_until) > Date.parse(resumeAt) ? board.paused_until : resumeAt;
+    kanbanDb.saveBoard(card.project_id, { pausedUntil, pauseReason: limit.message });
+    kanbanDb.addComment({
+      cardId: card.id,
+      author: 'system',
+      body: `${reason}\n\nReprise automatique prévue le ${formatResumeTime(pausedUntil)}${limit.resetAt ? '' : ' (heure de réinitialisation inconnue : nouvel essai)'}.`,
+      sessionId,
+      delivered: true,
+    });
+  }
+
+  /**
    * Launches the agent on a card and returns as soon as the run is admitted;
    * the run itself goes on in the background and settles the card when done.
    */
@@ -267,7 +477,13 @@ export function createKanbanAgentRunner(dependencies: KanbanAgentDependencies) {
     }
 
     const claimed = kanbanDb.claimUndeliveredUserComments(cardId, sessionId);
-    const prompt = isNew ? buildBriefPrompt(card, claimed) : buildFollowUpPrompt(card, claimed);
+    const autopilot = Boolean(kanbanDb.getBoard(card.project_id).autopilot);
+    // A blocked card resumes with the whole brief: its conversation may never
+    // have reached the provider, so the first message cannot be taken as read.
+    const resumed = card.agent_status === 'blocked';
+    const prompt = isNew || resumed
+      ? buildBriefPrompt(card, claimed, { autopilot, resumed })
+      : buildFollowUpPrompt(card, claimed);
     const attachments = [
       ...(isNew ? readAttachments(card.attachments) : []),
       ...claimed.flatMap((comment) => readAttachments(comment.attachments)),
@@ -324,14 +540,22 @@ export function createKanbanAgentRunner(dependencies: KanbanAgentDependencies) {
     if (!card) {
       throw new AppError('Carte introuvable.', { code: 'KANBAN_CARD_NOT_FOUND', statusCode: 404 });
     }
-    if (card.agent_status === 'queued') {
-      return kanbanDb.updateCard(cardId, { agentStatus: 'idle' }) as KanbanCardRow;
+    if (card.agent_status === 'queued' || card.agent_status === 'blocked') {
+      const autopilot = Boolean(kanbanDb.getBoard(card.project_id).autopilot);
+      // On autopilot an idle card in "to do" is picked again: leaving the queue means leaving the column.
+      return kanbanDb.updateCard(cardId, {
+        agentStatus: 'idle',
+        agentError: null,
+        columnKey: autopilot && card.column_key === 'todo' ? 'backlog' : undefined,
+      }) as KanbanCardRow;
     }
     if (card.agent_status !== 'running') {
       return card;
     }
     // Card first: the run's settle then sees it is no longer running and leaves it alone.
-    const stoppedColumn = card.column_key === 'in_progress' ? 'todo' as const : undefined;
+    // On autopilot, "to do" would hand it straight back to an agent: a stopped card leaves the queue.
+    const autopilot = Boolean(kanbanDb.getBoard(card.project_id).autopilot);
+    const stoppedColumn = card.column_key === 'in_progress' ? (autopilot ? 'backlog' as const : 'todo' as const) : undefined;
     if (kanbanDb.transitionAgentStatus(cardId, 'running', { agentStatus: 'idle', columnKey: stoppedColumn })) {
       notifyMove(cardId, card.column_key, stoppedColumn);
     }
@@ -357,13 +581,23 @@ export function createKanbanAgentRunner(dependencies: KanbanAgentDependencies) {
     pumping.add(projectId);
     try {
       for (;;) {
+        const board = kanbanDb.getBoard(projectId);
+        if (isBoardPaused(board, now())) {
+          return;
+        }
         const cards = kanbanDb.listCards(projectId);
         if (cards.some((card) => card.agent_status === 'running')) {
           return;
         }
-        const next = cards
-          .filter((card) => card.agent_status === 'queued')
+        const first = (candidates: KanbanCardRow[]) => candidates
           .sort((left, right) => left.position - right.position)[0];
+        // Blocked cards were started first, so they finish first; then the
+        // explicit queue; then, on autopilot, the next approved card.
+        const next = first(cards.filter((card) => card.agent_status === 'blocked'))
+          ?? first(cards.filter((card) => card.agent_status === 'queued'))
+          ?? (board.autopilot
+            ? first(cards.filter((card) => card.column_key === 'todo' && card.agent_status === 'idle'))
+            : undefined);
         if (!next) {
           return;
         }
@@ -405,16 +639,79 @@ export function createKanbanAgentRunner(dependencies: KanbanAgentDependencies) {
    */
   async function recover(): Promise<void> {
     for (const card of kanbanDb.listCardsByAgentStatus('running')) {
+      // On autopilot the work is resumed (blocked cards restart first, with
+      // the "pick up where you left off" brief); elsewhere the user decides.
+      const autopilot = Boolean(kanbanDb.getBoard(card.project_id).autopilot);
       kanbanDb.transitionAgentStatus(card.id, 'running', {
-        agentStatus: 'failed',
+        agentStatus: autopilot ? 'blocked' : 'failed',
         agentError: 'Interrompu par un redémarrage du serveur.',
         columnKey: card.column_key === 'in_progress' ? 'todo' : undefined,
       });
     }
-    const projects = new Set(kanbanDb.listCardsByAgentStatus('queued').map((card) => card.project_id));
+    const projects = new Set([
+      ...kanbanDb.listCardsByAgentStatus('queued').map((card) => card.project_id),
+      ...kanbanDb.listCardsByAgentStatus('blocked').map((card) => card.project_id),
+      ...kanbanDb.listActiveBoards().map((board) => board.project_id),
+    ]);
     for (const projectId of projects) {
       await pump(projectId);
     }
+  }
+
+  /**
+   * One pass of the autopilot loop: ends the pauses whose deadline passed and
+   * advances every board that may have work (autopilot on, or blocked cards).
+   * Catches what no route sees: cards moved to "to do" by the tracker sync, a
+   * limit that reset.
+   */
+  async function runAutopilotTick(): Promise<void> {
+    for (const board of kanbanDb.listActiveBoards()) {
+      if (board.paused_until && !isBoardPaused(board, now())) {
+        kanbanDb.saveBoard(board.project_id, { pausedUntil: null, pauseReason: null });
+      }
+      await pump(board.project_id).catch((error: unknown) => {
+        const message = error instanceof Error ? error.message : String(error);
+        console.error('[Kanban] Autopilot tick failed', { projectId: board.project_id, error: message });
+      });
+    }
+  }
+
+  /** Starts the autopilot timer (once); the server calls it at boot. */
+  function startAutopilotLoop(): void {
+    if (tick) {
+      return;
+    }
+    tick = setInterval(() => void runAutopilotTick(), AUTOPILOT_TICK_MS);
+    tick.unref?.();
+  }
+
+  function stopAutopilotLoop(): void {
+    if (tick) {
+      clearInterval(tick);
+      tick = null;
+    }
+  }
+
+  /** Turns the board's autopilot on or off; turning it on starts the next approved card right away. */
+  async function setAutopilot(projectId: string, enabled: boolean): Promise<void> {
+    kanbanDb.saveBoard(projectId, { autopilot: enabled });
+    if (enabled) {
+      await pump(projectId);
+    }
+  }
+
+  /** Ends a usage-limit pause now (the user knows credits are back) and resumes the blocked cards. */
+  async function resumeBoard(projectId: string): Promise<void> {
+    kanbanDb.saveBoard(projectId, { pausedUntil: null, pauseReason: null });
+    await pump(projectId);
+  }
+
+  /** Something on the board changed (a card moved to "to do"…): start the next card if one is due. */
+  function wake(projectId: string): void {
+    void pump(projectId).catch((error: unknown) => {
+      const message = error instanceof Error ? error.message : String(error);
+      console.error('[Kanban] Could not advance the board', { projectId, error: message });
+    });
   }
 
   /**
@@ -462,7 +759,20 @@ export function createKanbanAgentRunner(dependencies: KanbanAgentDependencies) {
     return (plans.get(projectId) ?? []).map((plan) => ({ ...plan, running: dependencies.isSessionBusy(plan.sessionId) }));
   }
 
-  return { startRun, stopRun, queueCards, recover, startPlanning, listPlans };
+  return {
+    startRun,
+    stopRun,
+    queueCards,
+    recover,
+    startPlanning,
+    listPlans,
+    setAutopilot,
+    resumeBoard,
+    wake,
+    runAutopilotTick,
+    startAutopilotLoop,
+    stopAutopilotLoop,
+  };
 }
 
 /** The runner's public surface, as the Kanban service holds it. */

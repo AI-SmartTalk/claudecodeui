@@ -10,6 +10,7 @@ import {
   MessagesSquare,
   MoreHorizontal,
   Paperclip,
+  PauseCircle,
 } from 'lucide-react';
 
 import { ActionMenu } from '@/shared/ui';
@@ -26,6 +27,7 @@ const STATUS_ACCENTS: Record<KanbanCard['agentStatus'], string> = {
   queued: 'bg-slate-400',
   running: 'bg-primary animate-pulse',
   failed: 'bg-amber-500',
+  blocked: 'bg-orange-500',
 };
 
 const PRIORITY_COLORS: Record<string, string> = {
@@ -147,6 +149,11 @@ export default function KanbanCardTile({ card, onOpen, onMove }: KanbanCardTileP
         {card.agentStatus === 'failed' && (
           <span className="inline-flex items-center gap-1 font-medium text-amber-600 dark:text-amber-400" title={card.agentError ?? undefined}>
             <AlertTriangle className="h-3 w-3" /> {t('kanban.status.failed', { defaultValue: 'Failed' })}
+          </span>
+        )}
+        {card.agentStatus === 'blocked' && (
+          <span className="inline-flex items-center gap-1 font-medium text-orange-600 dark:text-orange-400" title={card.agentError ?? undefined}>
+            <PauseCircle className="h-3 w-3" /> {t('kanban.status.blocked', { defaultValue: 'To resume' })}
           </span>
         )}
         {card.sessions.length > 0 && (

@@ -29,6 +29,7 @@ export type { ScheduledMessageRow, ScheduledMessageStatus } from './repositories
 export { kanbanDb } from './repositories/kanban.db.js';
 export type {
   KanbanAgentStatus,
+  KanbanBoardRow,
   KanbanCardRow,
   KanbanCardSessionRow,
   KanbanColumnKey,
@@ -36,4 +37,5 @@ export type {
   KanbanCommentRow,
   KanbanConnectorRow,
   KanbanExternalCardInput,
+  KanbanReleaseRow,
 } from './repositories/kanban.db.js';

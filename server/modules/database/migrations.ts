@@ -2,10 +2,12 @@ import { Database } from 'better-sqlite3';
 
 import {
   APP_CONFIG_TABLE_SCHEMA_SQL,
+  KANBAN_BOARDS_TABLE_SCHEMA_SQL,
   KANBAN_CARD_COMMENTS_TABLE_SCHEMA_SQL,
   KANBAN_CARD_SESSIONS_TABLE_SCHEMA_SQL,
   KANBAN_CONNECTORS_TABLE_SCHEMA_SQL,
   KANBAN_CARDS_TABLE_SCHEMA_SQL,
+  KANBAN_RELEASES_TABLE_SCHEMA_SQL,
   LAST_SCANNED_AT_SQL,
   NOTIFICATION_CHANNEL_ENDPOINTS_TABLE_SCHEMA_SQL,
   PROJECTS_TABLE_SCHEMA_SQL,
@@ -461,6 +463,12 @@ const addSessionEffortColumn = (db: Database): void => {
   addColumnToTableIfNotExists(db, 'sessions', columnNames, 'effort', 'TEXT');
 };
 
+/** Cards closed into a delivery (kanban_releases) carry its id. */
+const addKanbanCardReleaseColumn = (db: Database): void => {
+  const columnNames = getTableInfo(db, 'kanban_cards').map((column) => column.name);
+  addColumnToTableIfNotExists(db, 'kanban_cards', columnNames, 'release_id', 'TEXT DEFAULT NULL');
+};
+
 const ensureProjectsForSessionPaths = (db: Database): void => {
   if (!tableExists(db, 'sessions')) {
     return;
@@ -535,6 +543,10 @@ export const runMigrations = (db: Database) => {
     db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_kanban_cards_external ON kanban_cards(project_id, source, external_id)');
     db.exec('CREATE INDEX IF NOT EXISTS idx_kanban_card_sessions_session ON kanban_card_sessions(session_id)');
     db.exec('CREATE INDEX IF NOT EXISTS idx_kanban_card_comments_card ON kanban_card_comments(card_id, created_at)');
+    addKanbanCardReleaseColumn(db);
+    db.exec(KANBAN_BOARDS_TABLE_SCHEMA_SQL);
+    db.exec(KANBAN_RELEASES_TABLE_SCHEMA_SQL);
+    db.exec('CREATE INDEX IF NOT EXISTS idx_kanban_releases_project ON kanban_releases(project_id, created_at)');
 
     db.exec('CREATE INDEX IF NOT EXISTS idx_session_ids_lookup ON sessions(session_id)');
     db.exec('CREATE INDEX IF NOT EXISTS idx_sessions_provider_session_id ON sessions(provider_session_id)');

@@ -279,6 +279,15 @@ export const api = {
     // Queues cards for the agent one at a time: the given ids, or a whole column (default: todo).
     queue: (projectId: string, body: { cardIds?: string[]; column?: string } = {}) =>
       post(`/api/kanban/projects/${encodeURIComponent(projectId)}/queue`, body),
+    // Board settings: `autopilot` lets the agent work through "to do" on its own.
+    updateSettings: (projectId: string, body: { autopilot?: boolean }) =>
+      patch(`/api/kanban/projects/${encodeURIComponent(projectId)}/settings`, body),
+    // Lifts a usage-limit pause now and resumes the blocked cards.
+    resume: (projectId: string) => post(`/api/kanban/projects/${encodeURIComponent(projectId)}/resume`),
+    // Deliveries: closing one takes the done cards off the board.
+    releases: (projectId: string) => get(`/api/kanban/projects/${encodeURIComponent(projectId)}/releases`),
+    closeRelease: (projectId: string, body: { name?: string | null } = {}) =>
+      post(`/api/kanban/projects/${encodeURIComponent(projectId)}/releases`, body),
     card: (cardId: string) => get(`/api/kanban/cards/${encodeURIComponent(cardId)}`),
     updateCard: (cardId: string, body: Record<string, unknown>) =>
       patch(`/api/kanban/cards/${encodeURIComponent(cardId)}`, body),

@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useState } from 'react';
 import type { DragEvent } from 'react';
 import { useTranslation } from 'react-i18next';
-import { CheckCircle2, Loader2, Play, PlugZap, Plus, RefreshCw, Sparkles, X } from 'lucide-react';
+import { Bot, CheckCircle2, Loader2, PackageCheck, PauseCircle, Play, PlugZap, Plus, RefreshCw, Sparkles, X } from 'lucide-react';
 
 import { Button } from '@/shared/ui';
 import { KANBAN_COLUMN_LABELS, KANBAN_COLUMN_ORDER } from '@/shared/constants';
@@ -12,6 +12,7 @@ import KanbanCardTile, { KANBAN_CARD_DRAG_TYPE } from '@/modules/kanban/KanbanCa
 import KanbanCardDialog from '@/modules/kanban/modals/KanbanCardDialog';
 import KanbanConnectorDialog from '@/modules/kanban/modals/KanbanConnectorDialog';
 import KanbanPlanDialog from '@/modules/kanban/modals/KanbanPlanDialog';
+import KanbanReleasesDialog from '@/modules/kanban/modals/KanbanReleasesDialog';
 import { useKanbanBoard } from '@/modules/kanban/hooks/useKanbanBoard';
 import { useKanbanConnector } from '@/modules/kanban/hooks/useKanbanConnector';
 import { useKanbanPlans } from '@/modules/kanban/hooks/useKanbanPlans';
@@ -53,12 +54,26 @@ const EMPTY_HINTS: Record<KanbanColumnKey, string> = {
 export function KanbanPanel({ selectedProject, isVisible, onOpenSession }: KanbanPanelProps) {
   const { t, i18n } = useTranslation();
   const projectId = selectedProject.projectId;
-  const { cards, isLoading, error, refresh, moveCard, queueColumn } = useKanbanBoard(projectId, isVisible);
+  const {
+    cards,
+    settings,
+    releaseCount,
+    isLoading,
+    error,
+    refresh,
+    moveCard,
+    queueColumn,
+    setAutopilot,
+    resumeBoard,
+    closeRelease,
+  } = useKanbanBoard(projectId, isVisible);
   const { connector, isSyncing, syncMessage, setSyncMessage, refresh: refreshConnector, sync } = useKanbanConnector(projectId, () => void refresh());
   // The card dialog's target; null when no dialog is open.
   const [dialogTarget, setDialogTarget] = useState<DialogTarget>(null);
   // Whether the external-source settings are open.
   const [isConnectorOpen, setIsConnectorOpen] = useState(false);
+  // Whether the deliveries dialog (close "done", past deliveries) is open.
+  const [isReleasesOpen, setIsReleasesOpen] = useState(false);
   // Whether the "prepare with the agent" request is open.
   const [isPlanOpen, setIsPlanOpen] = useState(false);
   const { plans, refresh: refreshPlans, dismiss: dismissPlan } = useKanbanPlans(projectId, isVisible);
@@ -81,6 +96,8 @@ export function KanbanPanel({ selectedProject, isVisible, onOpenSession }: Kanba
   const columnLabel = (key: KanbanColumnKey) => t(`kanban.columns.${key}`, { defaultValue: KANBAN_COLUMN_LABELS[key] });
   const runningCount = cards.filter((card) => card.agentStatus === 'running').length;
   const queuedCount = cards.filter((card) => card.agentStatus === 'queued').length;
+  const blockedCount = cards.filter((card) => card.agentStatus === 'blocked').length;
+  const doneCount = cardsByColumn.get('done')?.length ?? 0;
   const reviewCount = cardsByColumn.get('review')?.length ?? 0;
   const todoCount = cardsByColumn.get('todo')?.length ?? 0;
 
@@ -136,6 +153,7 @@ export function KanbanPanel({ selectedProject, isVisible, onOpenSession }: Kanba
             {[
               runningCount > 0 && t('kanban.summary.running', { count: runningCount, defaultValue: '{{count}} in progress' }),
               queuedCount > 0 && t('kanban.summary.queued', { count: queuedCount, defaultValue: '{{count}} queued' }),
+              blockedCount > 0 && t('kanban.summary.blocked', { count: blockedCount, defaultValue: '{{count}} to resume' }),
               reviewCount > 0 && t('kanban.summary.review', { count: reviewCount, defaultValue: '{{count}} to test' }),
             ].filter(Boolean).join(' · ') || t('kanban.summary.idle', { defaultValue: '{{count}} cards', count: cards.length })}
           </div>
@@ -165,9 +183,32 @@ export function KanbanPanel({ selectedProject, isVisible, onOpenSession }: Kanba
         <Button type="button" variant="outline" size="sm" onClick={() => setIsPlanOpen(true)}>
           <Sparkles className="text-violet-500" /> <span className="hidden sm:inline">{t('kanban.plan.button', { defaultValue: 'Prepare with the agent' })}</span>
         </Button>
-        <Button type="button" variant="outline" size="sm" onClick={() => void handleQueueTodo()} disabled={todoCount === 0}>
-          <Play /> <span className="hidden sm:inline">{t('kanban.runTodo', { defaultValue: 'Run "To do"' })}</span>
+        <Button type="button" variant="outline" size="sm" onClick={() => setIsReleasesOpen(true)}>
+          <PackageCheck className="text-emerald-600 dark:text-emerald-400" />
+          <span className="hidden sm:inline">{t('kanban.releases.button', { defaultValue: 'Deliveries' })}</span>
+          {releaseCount > 0 && <span className="rounded-full bg-muted px-1.5 text-[11px] text-muted-foreground">{releaseCount}</span>}
         </Button>
+        {!settings.autopilot && (
+          <Button type="button" variant="outline" size="sm" onClick={() => void handleQueueTodo()} disabled={todoCount === 0}>
+            <Play /> <span className="hidden sm:inline">{t('kanban.runTodo', { defaultValue: 'Run "To do"' })}</span>
+          </Button>
+        )}
+        <button
+          type="button"
+          role="switch"
+          aria-checked={settings.autopilot}
+          onClick={() => void setAutopilot(!settings.autopilot)}
+          title={t('kanban.autopilot.hint', { defaultValue: 'The agent works through "To do" on its own, one card per conversation, and moves each finished card to "Done".' })}
+          className={`inline-flex h-9 items-center gap-2 rounded-md border px-3 text-sm transition-colors ${
+            settings.autopilot ? 'border-emerald-500/50 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300' : 'border-input hover:bg-accent'
+          }`}
+        >
+          <Bot className="h-4 w-4" />
+          <span className="hidden sm:inline">{t('kanban.autopilot.label', { defaultValue: 'Autopilot' })}</span>
+          <span className={`relative h-4 w-7 rounded-full transition-colors ${settings.autopilot ? 'bg-emerald-500' : 'bg-muted-foreground/30'}`}>
+            <span className={`absolute top-0.5 h-3 w-3 rounded-full bg-white transition-all ${settings.autopilot ? 'left-3.5' : 'left-0.5'}`} />
+          </span>
+        </button>
         <Button type="button" size="sm" onClick={() => setDialogTarget({ newInColumn: 'todo' })}>
           <Plus /> <span className="hidden sm:inline">{t('kanban.newCard', { defaultValue: 'New card' })}</span>
         </Button>
@@ -181,6 +222,22 @@ export function KanbanPanel({ selectedProject, isVisible, onOpenSession }: Kanba
           <button type="button" className="text-muted-foreground hover:text-foreground" onClick={() => { setNotice(null); setSyncMessage(null); }}>
             ✕
           </button>
+        </div>
+      )}
+
+      {settings.pausedUntil && (
+        <div className="flex flex-wrap items-center gap-2 border-b border-orange-500/30 bg-orange-500/10 px-3 py-2 text-sm">
+          <PauseCircle className="h-4 w-4 shrink-0 text-orange-500" />
+          <span className="min-w-0 flex-1">
+            {t('kanban.paused.message', {
+              defaultValue: 'Paused: the provider\'s usage limit is reached. The agent resumes on its own at {{time}}.',
+              time: new Date(settings.pausedUntil).toLocaleString(i18n.language, { dateStyle: 'short', timeStyle: 'short' }),
+            })}
+            {settings.pauseReason && <span className="ml-1 text-xs text-muted-foreground">({settings.pauseReason})</span>}
+          </span>
+          <Button type="button" variant="outline" size="sm" onClick={() => void resumeBoard()}>
+            <Play /> {t('kanban.paused.resume', { defaultValue: 'Resume now' })}
+          </Button>
         </div>
       )}
 
@@ -238,10 +295,24 @@ export function KanbanPanel({ selectedProject, isVisible, onOpenSession }: Kanba
                   <span className={`h-2 w-2 rounded-full ${COLUMN_DOTS[column]}`} />
                   <span className="text-xs font-semibold uppercase tracking-wide">{columnLabel(column)}</span>
                   <span className="rounded-full bg-background px-1.5 text-[11px] font-medium text-muted-foreground">{columnCards.length}</span>
+                  {column === 'todo' && settings.autopilot && (
+                    <span className="inline-flex items-center gap-1 text-[11px] text-emerald-600 dark:text-emerald-400" title={t('kanban.autopilot.hint', { defaultValue: 'The agent works through "To do" on its own, one card per conversation, and moves each finished card to "Done".' })}>
+                      <Bot className="h-3 w-3" />
+                    </span>
+                  )}
+                  {column === 'done' && columnCards.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setIsReleasesOpen(true)}
+                      className="ml-auto inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-medium text-emerald-700 hover:bg-emerald-500/10 dark:text-emerald-300"
+                    >
+                      <PackageCheck className="h-3 w-3" /> {t('kanban.releases.closeShort', { defaultValue: 'Deliver' })}
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => setDialogTarget({ newInColumn: column })}
-                    className="ml-auto rounded p-1 text-muted-foreground hover:bg-accent hover:text-foreground"
+                    className={`${column === 'done' && columnCards.length > 0 ? '' : 'ml-auto '}rounded p-1 text-muted-foreground hover:bg-accent hover:text-foreground`}
                     aria-label={t('kanban.newCard', { defaultValue: 'New card' })}
                   >
                     <Plus className="h-3.5 w-3.5" />
@@ -283,6 +354,16 @@ export function KanbanPanel({ selectedProject, isVisible, onOpenSession }: Kanba
           onClose={() => { setDialogTarget(null); void refresh(); }}
           onChanged={() => void refresh()}
           onOpenSession={handleOpenSession}
+        />
+      )}
+
+      {isReleasesOpen && (
+        <KanbanReleasesDialog
+          projectId={projectId}
+          doneCount={doneCount}
+          closeRelease={closeRelease}
+          onOpenCard={(cardId) => { setIsReleasesOpen(false); setDialogTarget({ cardId }); }}
+          onClose={() => setIsReleasesOpen(false)}
         />
       )}
 

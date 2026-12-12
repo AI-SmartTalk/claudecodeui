@@ -4,7 +4,8 @@ import path from 'node:path';
 
 import { projectsDb, sessionsDb } from '@/modules/database/index.js';
 import { createJiraCloudConnector } from '@/modules/kanban/connectors/jira-cloud.connector.js';
-import { createKanbanAgentRunner } from '@/modules/kanban/services/kanban-agent.service.js';
+import { createKanbanAgentRunner, detectUsageLimit } from '@/modules/kanban/services/kanban-agent.service.js';
+import type { KanbanRunOutcome } from '@/modules/kanban/services/kanban-agent.service.js';
 import { createKanbanSyncService } from '@/modules/kanban/services/kanban-sync.service.js';
 import { setKanbanAgentRunner, setKanbanRuntime } from '@/modules/kanban/services/kanban.service.js';
 import { providerModelsService, sessionSynchronizerService, sessionsService } from '@/modules/providers/index.js';
@@ -52,6 +53,35 @@ function readLiveActivity(sessionId: string) {
     }
   }
   return steps;
+}
+
+/**
+ * How the session's last run ended, read from the run registry's event buffer:
+ * its terminal `complete`, its error events and its final reply. Providers
+ * report a usage limit there, not by failing the turn's promise.
+ */
+function readRunOutcome(sessionId: string): KanbanRunOutcome {
+  const events: NormalizedMessage[] = chatRunRegistry.replayEvents(sessionId, 0);
+  const errors: string[] = [];
+  let finalReply: string | null = null;
+  let complete: Record<string, unknown> | null = null;
+  for (const event of events) {
+    const record = event as unknown as Record<string, unknown>;
+    if (event.kind === 'error') {
+      const text = oneLine(record.content ?? record.text, 2000);
+      if (text) errors.push(text);
+    } else if (event.kind === 'text' && event.role === 'assistant' && typeof event.content === 'string' && event.content.trim()) {
+      finalReply = event.content;
+    } else if (event.kind === 'complete') {
+      complete = record;
+    }
+  }
+  const failed = complete !== null && complete.aborted !== true && typeof complete.exitCode === 'number' && complete.exitCode !== 0;
+  const usageLimit = detectUsageLimit({ errors, finalReply, failed }, new Date());
+  return {
+    error: failed ? (errors.at(-1) ?? 'L\'agent s\'est arrêté sur une erreur.') : null,
+    usageLimit,
+  };
 }
 
 /** How many trailing transcript messages are read to find the agent's last reply. */
@@ -155,6 +185,7 @@ export async function initializeKanbanAgents(runtime: ProviderRuntimeGateway): P
       return models[provider as LLMProvider] ?? null;
     },
     readLastAssistantMessage,
+    readRunOutcome,
     getProjectPath: (projectId) => projectsDb.getProjectPathById(projectId),
   });
 
@@ -165,6 +196,8 @@ export async function initializeKanbanAgents(runtime: ProviderRuntimeGateway): P
     isSessionBusy: (sessionId) => chatRunRegistry.isProcessing(sessionId),
   });
   await runner.recover();
+  // Autopilot boards pick up new "to do" cards and resume after a usage limit on their own.
+  runner.startAutopilotLoop();
   // Pulls linked trackers now and every few minutes.
   sync.start();
 }

@@ -532,6 +532,15 @@ export default function KanbanCardDialog({
             <span>{t('kanban.lastRunFailed', { defaultValue: 'Last run failed:' })} {card.agentError}</span>
           </div>
         )}
+        {card.agentStatus === 'blocked' && (
+          <div className="flex items-start gap-2 rounded-lg border border-orange-500/40 bg-orange-500/10 px-3 py-2 text-sm">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-orange-500" />
+            <span>
+              {t('kanban.blockedNotice', { defaultValue: 'Interrupted — the agent will pick it up again as soon as it can.' })}
+              {card.agentError && <span className="mt-1 block text-xs text-muted-foreground">{card.agentError}</span>}
+            </span>
+          </div>
+        )}
 
         {isRunning ? (
           <KanbanAgentActivity source={{ cardId: card.id }} onOpenSession={onOpenSession} />
@@ -545,11 +554,19 @@ export default function KanbanCardDialog({
         ) : null}
 
         <div className="flex flex-wrap gap-2">
-          {isRunning || isQueued ? (
-            <Button type="button" variant="destructive" size="sm" onClick={() => void handleStop()} disabled={isBusy}>
-              {busyAction === 'stop' ? <Loader2 className="animate-spin" /> : <Square />}
-              {isQueued ? t('kanban.unqueue', { defaultValue: 'Remove from queue' }) : t('kanban.stop', { defaultValue: 'Stop' })}
-            </Button>
+          {isRunning || isQueued || card.agentStatus === 'blocked' ? (
+            <>
+              {card.agentStatus === 'blocked' && (
+                <Button type="button" size="sm" onClick={() => void handleRun(false)} disabled={isBusy}>
+                  {busyAction === 'run' ? <Loader2 className="animate-spin" /> : <Play />}
+                  {t('kanban.resumeNow', { defaultValue: 'Resume now' })}
+                </Button>
+              )}
+              <Button type="button" variant="destructive" size="sm" onClick={() => void handleStop()} disabled={isBusy}>
+                {busyAction === 'stop' ? <Loader2 className="animate-spin" /> : <Square />}
+                {isRunning ? t('kanban.stop', { defaultValue: 'Stop' }) : t('kanban.unqueue', { defaultValue: 'Remove from queue' })}
+              </Button>
+            </>
           ) : (
             <>
               <Button type="button" size="sm" onClick={() => void handleRun(false)} disabled={isBusy}>

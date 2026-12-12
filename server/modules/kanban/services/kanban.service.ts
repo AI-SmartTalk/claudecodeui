@@ -90,13 +90,15 @@ type KanbanCardDto = {
   external: KanbanExternalDto | null;
   /** The agent's latest reply, so "to test" cards can show it without loading the thread. */
   latestAgentReply: string | null;
+  /** Images the agent attached as proof (screenshots), newest first; filled for "to test" and "done" cards. */
+  proofs: unknown[];
   createdAt: string;
   updatedAt: string;
 };
 
 /** A board's settings as clients see them. */
 type KanbanBoardSettingsDto = {
-  /** "To do" is a work queue the agent empties on its own; finished cards go to "done". */
+  /** "To do" is a work queue the agent empties on its own; finished cards go to "to test". */
   autopilot: boolean;
   /** Set while a usage limit pauses the board: no card starts before this ISO time. */
   pausedUntil: string | null;
@@ -216,6 +218,7 @@ function toCardDto(
   sessions: KanbanCardSessionRow[],
   commentCount: number,
   latestAgentReply: string | null = null,
+  proofs: unknown[] = [],
 ): KanbanCardDto {
   const sessionDtos = sessions.map(toSessionDto);
   const active = [...sessionDtos].reverse().find((session) => session.exists) ?? null;
@@ -238,6 +241,7 @@ function toCardDto(
     latestAgentReply: latestAgentReply && latestAgentReply.length > REPLY_EXCERPT_LENGTH
       ? `${latestAgentReply.slice(0, REPLY_EXCERPT_LENGTH)}…`
       : latestAgentReply,
+    proofs,
     createdAt: toIsoTimestamp(row.created_at),
     updatedAt: toIsoTimestamp(row.updated_at),
   };
@@ -261,9 +265,29 @@ function latestAgentReplyOf(comments: KanbanCommentRow[]): string | null {
   return [...comments].reverse().find((comment) => comment.author === 'agent')?.body ?? null;
 }
 
+/** Proof images carried on a card, most recent first. */
+const MAX_CARD_PROOFS = 8;
+
+function isImageAttachment(attachment: unknown): boolean {
+  if (!attachment || typeof attachment !== 'object') return false;
+  const { mimeType, path: filePath, name } = attachment as { mimeType?: unknown; path?: unknown; name?: unknown };
+  if (typeof mimeType === 'string' && mimeType.startsWith('image/')) return true;
+  const file = typeof filePath === 'string' ? filePath : typeof name === 'string' ? name : '';
+  return /\.(png|jpe?g|gif|webp)$/i.test(file);
+}
+
+/** The images the agent attached to its comments: the screenshots that prove the work. */
+function proofsOf(comments: KanbanCommentRow[]): unknown[] {
+  return [...comments]
+    .reverse()
+    .filter((comment) => comment.author === 'agent')
+    .flatMap((comment) => readJsonArray(comment.attachments).filter(isImageAttachment))
+    .slice(0, MAX_CARD_PROOFS);
+}
+
 function buildCardDto(card: KanbanCardRow): KanbanCardDto {
   const comments = kanbanDb.listComments(card.id);
-  return toCardDto(card, kanbanDb.listCardSessions(card.id), comments.length, latestAgentReplyOf(comments));
+  return toCardDto(card, kanbanDb.listCardSessions(card.id), comments.length, latestAgentReplyOf(comments), proofsOf(comments));
 }
 
 /** Validated input for creating a card (parsed by the routes). */
@@ -318,13 +342,17 @@ export const kanbanService = {
       sessionsByCard.set(row.card_id, list);
     }
     const commentCounts = new Map(kanbanDb.countProjectComments(projectId).map((row) => [row.card_id, row.count]));
-    const cards = kanbanDb.listCards(projectId).map((card) => toCardDto(
-      card,
-      sessionsByCard.get(card.id) ?? [],
-      commentCounts.get(card.id) ?? 0,
-      // Only the "to test" column shows the reply on the board; skip the read elsewhere.
-      card.column_key === 'review' ? latestAgentReplyOf(kanbanDb.listComments(card.id)) : null,
-    ));
+    const cards = kanbanDb.listCards(projectId).map((card) => {
+      // Only "to test" and "done" show the agent's reply and proofs on the board; skip the read elsewhere.
+      const comments = card.column_key === 'review' || card.column_key === 'done' ? kanbanDb.listComments(card.id) : [];
+      return toCardDto(
+        card,
+        sessionsByCard.get(card.id) ?? [],
+        commentCounts.get(card.id) ?? 0,
+        card.column_key === 'review' ? latestAgentReplyOf(comments) : null,
+        proofsOf(comments),
+      );
+    });
     return {
       columns: KANBAN_COLUMNS,
       cards,
@@ -377,7 +405,7 @@ export const kanbanService = {
     const rows = kanbanDb.listComments(cardId);
     const comments = rows.map(toCommentDto);
     return {
-      ...toCardDto(card, kanbanDb.listCardSessions(cardId), comments.length, latestAgentReplyOf(rows)),
+      ...toCardDto(card, kanbanDb.listCardSessions(cardId), comments.length, latestAgentReplyOf(rows), proofsOf(rows)),
       comments,
     };
   },

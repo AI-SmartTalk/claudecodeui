@@ -11,6 +11,7 @@ import express from 'express';
 import { closeConnection, initializeDatabase, kanbanDb, projectsDb } from '@/modules/database/index.js';
 import kanbanMcpRoutes from '@/modules/kanban/kanban-mcp.routes.js';
 import { getKanbanMcpToken, kanbanMcpService, resolveProjectFromDirectory } from '@/modules/kanban/services/kanban-mcp.service.js';
+import { kanbanService } from '@/modules/kanban/services/kanban.service.js';
 import { findApplicationRoot, getModuleDirectory } from '@/shared/utils.js';
 
 async function withIsolatedDatabase(runTest: (workspace: string) => Promise<void>): Promise<void> {
@@ -89,6 +90,11 @@ test('an agent comment can carry its screenshots as proof', async () => {
     assert.throws(() => kanbanMcpService.attachProofFiles(['relatif.png'], store), /absolute/);
     assert.throws(() => kanbanMcpService.attachProofFiles([path.join(workspace, 'absent.png')], store), /does not exist/);
     assert.throws(() => kanbanMcpService.attachProofFiles('x', store), /array/);
+
+    kanbanDb.addComment({ cardId: created.id, author: 'agent', body: 'Le menu', attachments: [...copied, { path: '/x/sortie.log', name: 'sortie.log' }], delivered: true });
+    kanbanDb.addComment({ cardId: created.id, author: 'user', body: 'ma photo', attachments: [{ path: '/x/moi.png', name: 'moi.png' }], delivered: true });
+    const proofs = kanbanService.getCard(created.id).proofs as Array<{ name: string }>;
+    assert.deepEqual(proofs.map((proof) => proof.name), ['menu après.png'], 'only the agent\'s images count as proof');
 
     const result = kanbanMcpService.callTool('kanban_comment', { cwd: workspace, card: created.id, body: 'Le menu', files: [] }) as { attached: number };
     assert.equal(result.attached, 0);

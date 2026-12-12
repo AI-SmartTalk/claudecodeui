@@ -413,7 +413,7 @@
     "resumeNow": "Reprendre maintenant",
     "autopilot": {
       "label": "Pilote auto",
-      "hint": "L'agent traite « À faire » tout seul, une carte par conversation, et passe chaque carte terminée en « Fait »."
+      "hint": "L'agent traite « À faire » tout seul, une carte par conversation, et passe chaque carte terminée en « À tester » avec son résumé et ses captures."
     },
     "paused": {
       "message": "En pause : la limite d'usage du fournisseur est atteinte. L'agent reprendra tout seul à {{time}}.",

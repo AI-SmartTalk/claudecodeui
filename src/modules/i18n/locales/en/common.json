@@ -537,7 +537,7 @@
     "resumeNow": "Resume now",
     "autopilot": {
       "label": "Autopilot",
-      "hint": "The agent works through \"To do\" on its own, one card per conversation, and moves each finished card to \"Done\"."
+      "hint": "The agent works through \"To do\" on its own, one card per conversation, and moves each finished card to \"To test\" with its summary and screenshots."
     },
     "paused": {
       "message": "Paused: the provider's usage limit is reached. The agent resumes on its own at {{time}}.",

@@ -95,14 +95,14 @@ test('autopilot works through "to do" one card at a time and moves each to done'
 
     turns[0].resolve({ started: true, error: null });
     await flush();
-    assert.equal(kanbanService.getCard(first.id).column, 'done');
+    assert.equal(kanbanService.getCard(first.id).column, 'review');
     assert.equal(turns.length, 2);
     assert.match(turns[1].input.content, /Deuxième/);
     assert.notEqual(turns[1].input.sessionId, turns[0].input.sessionId, 'each card gets its own conversation');
 
     turns[1].resolve({ started: true, error: null });
     await flush();
-    assert.equal(kanbanService.getCard(second.id).column, 'done');
+    assert.equal(kanbanService.getCard(second.id).column, 'review');
     assert.equal(turns.length, 2, 'the backlog is never picked');
   });
 });
@@ -160,7 +160,7 @@ test('a usage limit blocks the card, pauses the board, and the board resumes onc
 
     turns[1].resolve({ started: true, error: null });
     await flush();
-    assert.equal(kanbanService.getCard(blocked.id).column, 'done');
+    assert.equal(kanbanService.getCard(blocked.id).column, 'review');
     assert.match(turns[2].input.content, /Suivante/);
   });
 });

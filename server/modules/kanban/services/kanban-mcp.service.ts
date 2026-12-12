@@ -1,11 +1,12 @@
-import { randomBytes } from 'node:crypto';
-import { existsSync, realpathSync } from 'node:fs';
+import { randomBytes, randomUUID } from 'node:crypto';
+import { copyFileSync, existsSync, mkdirSync, realpathSync, statSync } from 'node:fs';
 import path from 'node:path';
 
 import { appConfigDb, kanbanDb, projectsDb } from '@/modules/database/index.js';
 import type { KanbanCardRow, KanbanColumnKey } from '@/modules/database/index.js';
 import { KANBAN_COLUMNS, kanbanService } from '@/modules/kanban/services/kanban.service.js';
 import { providerMcpService } from '@/modules/providers/index.js';
+import { getGlobalImageAssetsDir } from '@/shared/image-attachments.js';
 import { AppError, findApplicationRoot, getModuleDirectory } from '@/shared/utils.js';
 
 /** Name the tools are registered under in each agent's MCP config. */
@@ -82,6 +83,71 @@ function readText(value: unknown): string | undefined {
   return typeof value === 'string' && value.trim() ? value : undefined;
 }
 
+/** Proof files an agent may attach to one comment, and the largest one accepted. */
+const MAX_PROOF_FILES = 10;
+const MAX_PROOF_BYTES = 10 * 1024 * 1024;
+
+const PROOF_MIME_TYPES: Record<string, string> = {
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.gif': 'image/gif',
+  '.txt': 'text/plain',
+  '.log': 'text/plain',
+  '.md': 'text/markdown',
+  '.json': 'application/json',
+  '.mp4': 'video/mp4',
+  '.mov': 'video/quicktime',
+};
+
+/**
+ * Copies the files an agent names (screenshots, test output) into the upload
+ * store, where the card UI serves them from. A path that is missing, relative
+ * or too big is refused loudly, so the agent knows its proof did not land.
+ */
+function attachProofFiles(value: unknown, storeDirectory = getGlobalImageAssetsDir()): Array<Record<string, unknown>> {
+  if (value === undefined || value === null) return [];
+  if (!Array.isArray(value) || value.some((entry) => typeof entry !== 'string')) {
+    throw new AppError('files must be an array of absolute paths.', { code: 'INVALID_REQUEST_BODY', statusCode: 400 });
+  }
+  const files = value as string[];
+  if (files.length > MAX_PROOF_FILES) {
+    throw new AppError(`At most ${MAX_PROOF_FILES} files per comment.`, { code: 'INVALID_REQUEST_BODY', statusCode: 400 });
+  }
+  const sources = files.map((file) => {
+    if (!path.isAbsolute(file)) {
+      throw new AppError(`${file} is not an absolute path.`, { code: 'INVALID_REQUEST_BODY', statusCode: 400 });
+    }
+    let size: number;
+    try {
+      const stats = statSync(file);
+      if (!stats.isFile()) throw new Error('not a file');
+      size = stats.size;
+    } catch {
+      throw new AppError(`${file} does not exist or is not a file.`, { code: 'INVALID_REQUEST_BODY', statusCode: 400 });
+    }
+    if (size > MAX_PROOF_BYTES) {
+      throw new AppError(`${file} is larger than 10 MB.`, { code: 'INVALID_REQUEST_BODY', statusCode: 400 });
+    }
+    return { file, size };
+  });
+  mkdirSync(storeDirectory, { recursive: true });
+  return sources.map(({ file, size }) => {
+    const name = path.basename(file);
+    const safe = name.replace(/[^\w.\-]+/g, '_').slice(-80) || 'file';
+    const target = path.join(storeDirectory, `kanban-proof-${randomUUID()}-${safe}`);
+    copyFileSync(file, target);
+    const mimeType = PROOF_MIME_TYPES[path.extname(name).toLowerCase()];
+    return {
+      path: target.split(path.sep).join('/'),
+      name,
+      size,
+      ...(mimeType ? { mimeType } : {}),
+    };
+  });
+}
+
 function summarize(card: KanbanCardRow) {
   const description = card.description.replace(/\s+/g, ' ').trim();
   return {
@@ -99,6 +165,9 @@ function summarize(card: KanbanCardRow) {
  * kanban-mcp routes, which authenticate the MCP process and forward each call.
  */
 export const kanbanMcpService = {
+  /** Exposed for tests, which point it at a temporary store. */
+  attachProofFiles,
+
   callTool(toolName: string, input: Record<string, unknown>): unknown {
     const cwd = typeof input.cwd === 'string' && input.cwd ? input.cwd : '';
     if (!cwd) {
@@ -154,8 +223,9 @@ export const kanbanMcpService = {
         if (!body) {
           throw new AppError('body is required.', { code: 'INVALID_REQUEST_BODY', statusCode: 400 });
         }
-        const comment = kanbanDb.addComment({ cardId: card.id, author: 'agent', body, delivered: true });
-        return { id: comment.id, card: card.id };
+        const attachments = attachProofFiles(input.files);
+        const comment = kanbanDb.addComment({ cardId: card.id, author: 'agent', body, attachments, delivered: true });
+        return { id: comment.id, card: card.id, attached: attachments.length };
       }
       default:
         throw new AppError(`Unknown tool ${toolName}.`, { code: 'UNKNOWN_TOOL', statusCode: 404 });

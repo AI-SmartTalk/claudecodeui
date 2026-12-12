@@ -81,10 +81,18 @@ const tools: ToolDefinition[] = [
   },
   {
     name: 'kanban_comment',
-    description: 'Add a comment to a card, as the agent. It does not relaunch any agent.',
+    description: 'Add a comment to a card, as the agent, optionally with files (screenshots, test output) shown to the author as proof. It does not relaunch any agent.',
     inputSchema: {
       type: 'object',
-      properties: { card: CARD_REF_SCHEMA, body: { type: 'string', description: 'Markdown comment.' } },
+      properties: {
+        card: CARD_REF_SCHEMA,
+        body: { type: 'string', description: 'Markdown comment.' },
+        files: {
+          type: 'array',
+          items: { type: 'string' },
+          description: 'Absolute paths of files on this machine to attach (screenshots: png, jpg, webp, gif; or logs). Copied into the card, at most 10 files of 10 MB each.',
+        },
+      },
       required: ['card', 'body'],
     },
   },

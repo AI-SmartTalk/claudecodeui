@@ -244,7 +244,16 @@ function buildBriefPrompt(
       'Réalise la tâche de bout en bout, de façon autonome : je ne suis pas là pour répondre aux questions.',
       'Si un point est ambigu, fais le choix le plus raisonnable et signale-le.',
       'Termine ta réponse par un court résumé : ce que tu as fait, puis les étapes précises pour que je teste.',
-      'Si tu as pris des captures d\'écran, mets-les dans ta réponse en lien markdown.',
+    ].join('\n'),
+  );
+  sections.push(
+    [
+      '## Preuves',
+      '',
+      'La carte arrivera dans « À tester » : je dois pouvoir juger sans relancer le projet.',
+      'Dès que le changement se voit (interface, jeu, rendu, page web), prends une ou plusieurs captures d\'écran du résultat avec les outils dont tu disposes (navigateur, simulateur, banc de test, capture du jeu).',
+      `Joins-les à la carte avec l'outil \`kanban_comment\` : \`card\` = « ${card.id} », \`body\` = une ligne par capture qui dit ce qu'elle montre, \`files\` = les chemins absolus des images.`,
+      'Si rien ne peut se voir (refactor, back-end), joins plutôt la sortie des tests ou de la commande qui prouve que ça marche.',
     ].join('\n'),
   );
   if (context.autopilot) {
@@ -252,7 +261,7 @@ function buildBriefPrompt(
       [
         '## Livraison',
         '',
-        'Le tableau est en pilote automatique : personne ne validera avant la fin, et la carte passera directement en « Fait ».',
+        'Le tableau est en pilote automatique : personne ne valide pendant que tu travailles. À la fin, la carte passera en « À tester » avec ton résumé et tes preuves.',
         'Une fois la tâche réalisée, applique le processus de fin de tâche défini par les instructions du projet (CLAUDE.md, AGENTS.md) : vérifications de qualité, commit, push.',
         'Ne traite que cette carte : les autres seront confiées à d\'autres conversations.',
       ].join('\n'),
@@ -264,7 +273,7 @@ function buildBriefPrompt(
 /** A follow-up turn on a card's existing conversation, carrying the new comments. */
 function buildFollowUpPrompt(card: KanbanCardRow, comments: KanbanCommentRow[]): string {
   if (comments.length === 0) {
-    return `Reprends le travail sur la carte « ${card.title} » là où tu t'étais arrêté. Termine par un court résumé et les étapes pour tester.`;
+    return `Reprends le travail sur la carte « ${card.title} » là où tu t'étais arrêté. Termine par un court résumé et les étapes pour tester, et joins tes captures avec \`kanban_comment\` (\`card\` = « ${card.id} », \`files\`) si le résultat se voit.`;
   }
   return [
     `Nouveaux commentaires sur la carte « ${card.title} » :`,
@@ -272,6 +281,7 @@ function buildFollowUpPrompt(card: KanbanCardRow, comments: KanbanCommentRow[]):
     describeComments(comments),
     '',
     'Prends-les en compte, puis termine par un court résumé et les étapes pour tester.',
+    `Si le résultat se voit, joins de nouvelles captures avec \`kanban_comment\` (\`card\` = « ${card.id} », \`files\`).`,
   ].join('\n');
 }
 
@@ -280,8 +290,8 @@ function buildFollowUpPrompt(card: KanbanCardRow, comments: KanbanCommentRow[]):
  *
  * Consumed by the Kanban service (routes) and started by the server at boot.
  * The card is the source of truth for what was asked: `agent_status` moves
- * idle/queued → running → idle (column: review, or done on an autopilot
- * board), failed (column: todo) or blocked (usage limit, column: todo), and
+ * idle/queued → running → idle (column: review, where the author tests
+ * it), failed (column: todo) or blocked (usage limit, column: todo), and
  * every transition back from running is conditional on the card still being
  * running, so a stop or a newer run is never overwritten by a late settle.
  *
@@ -372,9 +382,9 @@ export function createKanbanAgentRunner(dependencies: KanbanAgentDependencies) {
       return;
     }
 
-    // On autopilot nobody tests in between: the agent delivered (commit, push) and the card is done.
-    const finishedColumn = kanbanDb.getBoard(card.project_id).autopilot ? 'done' as const : 'review' as const;
-    const doneColumn = card.column_key === 'in_progress' ? finishedColumn : undefined;
+    // Finished work always lands in "to test", autopilot or not: the author
+    // validates with the agent's summary and proofs, then moves it to done.
+    const doneColumn = card.column_key === 'in_progress' ? 'review' as const : undefined;
     const transitioned = kanbanDb.transitionAgentStatus(cardId, 'running', {
       agentStatus: 'idle',
       agentError: null,

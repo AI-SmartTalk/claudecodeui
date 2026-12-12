@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdtemp, mkdir, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -68,6 +68,34 @@ test('the tools create, find by ticket key, move and comment cards', async () =>
     assert.equal(card.comments.at(-1)?.author, 'agent');
     assert.throws(() => kanbanMcpService.callTool('kanban_update_card', { cwd: workspace, card: 'nope' }), /introuvable/);
     assert.throws(() => kanbanMcpService.callTool('kanban_create_card', { cwd: workspace, title: 'x', column: 'later' }), /column must be/);
+  });
+});
+
+test('an agent comment can carry its screenshots as proof', async () => {
+  await withIsolatedDatabase(async (workspace) => {
+    projectsDb.createProjectPath(workspace);
+    const created = kanbanMcpService.callTool('kanban_create_card', { cwd: workspace, title: 'Menu principal' }) as { id: string };
+    const screenshot = path.join(workspace, 'menu après.png');
+    await writeFile(screenshot, 'png-bytes');
+    const store = path.join(workspace, 'store');
+
+    const copied = kanbanMcpService.attachProofFiles([screenshot], store);
+    assert.equal(copied.length, 1);
+    assert.equal(copied[0].name, 'menu après.png');
+    assert.equal(copied[0].mimeType, 'image/png');
+    assert.equal(await readFile(copied[0].path as string, 'utf8'), 'png-bytes', 'the file is copied into the store');
+    assert.match(path.basename(copied[0].path as string), /^kanban-proof-.+-menu_apr.+s\.png$/);
+
+    assert.throws(() => kanbanMcpService.attachProofFiles(['relatif.png'], store), /absolute/);
+    assert.throws(() => kanbanMcpService.attachProofFiles([path.join(workspace, 'absent.png')], store), /does not exist/);
+    assert.throws(() => kanbanMcpService.attachProofFiles('x', store), /array/);
+
+    const result = kanbanMcpService.callTool('kanban_comment', { cwd: workspace, card: created.id, body: 'Le menu', files: [] }) as { attached: number };
+    assert.equal(result.attached, 0);
+    assert.throws(
+      () => kanbanMcpService.callTool('kanban_comment', { cwd: workspace, card: created.id, body: 'x', files: ['nope.png'] }),
+      /absolute/,
+    );
   });
 });
 

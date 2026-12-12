@@ -1855,6 +1855,8 @@ export type KanbanCardMergeSummary = {
   state: KanbanMergeState;
   /** Commits on the work branch not yet in the target. */
   ahead: number;
+  /** Whether the work is on the target's remote branch (`pushed`), only local (`local`), or the target has no remote (`none`); `ref` names the remote branch. */
+  remote?: { state: 'pushed' | 'local' | 'none'; ref: string | null };
 };
 
 /** The external tracker ticket a kanban card mirrors (key, link, status and display extras). */

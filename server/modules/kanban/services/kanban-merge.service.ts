@@ -34,6 +34,13 @@ type KanbanCardMergeSummary = {
   state: KanbanMergeState;
   /** Commits on the work branch not yet in the target. */
   ahead: number;
+  /**
+   * Whether the work reached the target's remote branch (the "deployed in git"
+   * signal): `pushed` = every commit is on it, `local` = only on the local
+   * target (or not merged), `none` = the target has no remote branch.
+   * Based on the last fetched remote ref; no network access is made.
+   */
+  remote: { state: 'pushed' | 'local' | 'none'; ref: string | null };
 };
 
 /** Everything the card's merge panel shows. */
@@ -181,32 +188,52 @@ export function createKanbanMergeService(dependencies: KanbanMergeDependencies) 
     return result.code === 0 ? Number.parseInt(result.stdout.trim(), 10) || 0 : 0;
   }
 
+  /** The remote branch of `target`: its upstream, else `origin/<target>` when that ref exists. */
+  async function remoteRefOf(target: string, cwd: string): Promise<string | null> {
+    const upstream = await upstreamOf(target, cwd);
+    if (upstream && await revParse(`refs/remotes/${upstream.short}`, cwd)) {
+      return upstream.short;
+    }
+    return (await revParse(`refs/remotes/origin/${target}`, cwd)) ? `origin/${target}` : null;
+  }
+
+  /** Whether `source`'s commits are all on the target's remote branch. */
+  async function remoteStatus(source: string, target: string, cwd: string): Promise<KanbanCardMergeSummary['remote']> {
+    const ref = await remoteRefOf(target, cwd);
+    if (!ref) {
+      return { state: 'none', ref: null };
+    }
+    const missing = await countCommits(`refs/remotes/${ref}..${source}`, cwd);
+    return { state: missing === 0 ? 'pushed' : 'local', ref };
+  }
+
   /**
    * The card's state against `target`. A `resolving` card whose branch landed
    * is recorded as merged; one whose agent stopped without landing it, as failed.
    */
   async function summarize(card: KanbanCardRow, source: string | null, target: string, cwd: string): Promise<KanbanCardMergeSummary> {
     if (!source || !(await branchExists(source, cwd)) || !(await branchExists(target, cwd))) {
-      return { source, target, state: card.merge_status === 'resolving' ? 'resolving' : 'unknown', ahead: 0 };
+      return { source, target, state: card.merge_status === 'resolving' ? 'resolving' : 'unknown', ahead: 0, remote: { state: 'none', ref: null } };
     }
+    const remote = await remoteStatus(source, target, cwd);
     const ahead = source === target ? 0 : await countCommits(`${target}..${source}`, cwd);
     if (ahead === 0) {
       if (card.merge_status !== 'merged' && card.merge_target === target) {
         kanbanDb.updateCard(card.id, { mergeStatus: 'merged', mergeError: null });
       }
-      return { source, target, state: 'merged', ahead };
+      return { source, target, state: 'merged', ahead, remote };
     }
     if (card.merge_status === 'resolving' && card.merge_target === target) {
       if (card.agent_status === 'running' || card.agent_status === 'queued') {
-        return { source, target, state: 'resolving', ahead };
+        return { source, target, state: 'resolving', ahead, remote };
       }
       kanbanDb.updateCard(card.id, { mergeStatus: 'failed', mergeError: 'L\'agent a terminé sans fusionner la branche.' });
-      return { source, target, state: 'conflict', ahead };
+      return { source, target, state: 'conflict', ahead, remote };
     }
     if (card.merge_status === 'failed' && card.merge_target === target) {
-      return { source, target, state: 'conflict', ahead };
+      return { source, target, state: 'conflict', ahead, remote };
     }
-    return { source, target, state: 'pending', ahead };
+    return { source, target, state: 'pending', ahead, remote };
   }
 
   function requireProjectPath(projectId: string): string {

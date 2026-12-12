@@ -94,7 +94,7 @@ test('a finished card on a branch shows as pending, then merges into a target ch
 
     const before = await service.getBoardStates(projectId);
     assert.equal(before.target, 'main');
-    assert.deepEqual(before.states[cardId], { source: 'feature', target: 'main', state: 'pending', ahead: 1 });
+    assert.deepEqual(before.states[cardId], { source: 'feature', target: 'main', state: 'pending', ahead: 1, remote: { state: 'none', ref: null } });
 
     const info = await service.getCardInfo(cardId);
     assert.deepEqual(info.commits, ['add b']);
@@ -200,5 +200,27 @@ test('refuses a merge while the agent works, or onto the same branch', async () 
       service.mergeCard(cardId, { source: null, target: 'main', push: false, userId: null }),
       /travaille encore/,
     );
+  });
+});
+
+test('the badge tells whether the merged work reached the remote branch', async () => {
+  await withRepository(async ({ root, repo, projectId, service }) => {
+    const remote = path.join(root, 'remote.git');
+    mustGit(['init', '-q', '--bare', '-b', 'main', remote], root);
+    mustGit(['remote', 'add', 'origin', remote], repo);
+    mustGit(['push', '-q', 'origin', 'main'], repo);
+    mustGit(['branch', '--set-upstream-to=origin/main', 'main'], repo);
+    const cardId = reviewCard(projectId, 'feature');
+
+    assert.deepEqual((await service.getBoardStates(projectId)).states[cardId].remote, { state: 'local', ref: 'origin/main' });
+
+    // Merged locally without pushing: still not deployed.
+    await service.mergeCard(cardId, { source: null, target: 'main', push: false, userId: null });
+    assert.deepEqual((await service.getBoardStates(projectId)).states[cardId].remote, { state: 'local', ref: 'origin/main' });
+
+    mustGit(['push', '-q', 'origin', 'main'], repo);
+    const pushed = (await service.getBoardStates(projectId)).states[cardId];
+    assert.equal(pushed.state, 'merged');
+    assert.deepEqual(pushed.remote, { state: 'pushed', ref: 'origin/main' });
   });
 });

@@ -73,6 +73,13 @@ function MergeBadge({ merge }: { merge: KanbanCardMergeSummary }) {
         <Icon className={`h-3 w-3 shrink-0 ${merge.state === 'resolving' ? 'animate-spin' : ''}`} />
         <span className="truncate">{label}</span>
       </div>
+      {merge.state === 'merged' && merge.remote && merge.remote.state !== 'none' && (
+        <div className="truncate pl-[18px] text-[10px] font-normal" data-testid="kanban-remote-state">
+          {merge.remote.state === 'pushed'
+            ? t('kanban.merge.badge.pushed', { defaultValue: 'Pushed to {{ref}}', ref: merge.remote.ref })
+            : t('kanban.merge.badge.notPushed', { defaultValue: 'Not pushed to {{ref}}', ref: merge.remote.ref })}
+        </div>
+      )}
       {merge.source && !sameBranch && (
         <div className="truncate pl-[18px] font-mono text-[10px] font-normal opacity-75">{merge.source} → {merge.target}</div>
       )}

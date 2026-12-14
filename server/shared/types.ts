@@ -1258,6 +1258,28 @@ export type FileTreeDirectoryEntry = {
  * supplies symlink state while `stat` is used when deciding file versus folder
  * deletion behavior.
  */
+/**
+ * Inclusive byte offsets inside a file, as in HTTP `Content-Range`. Used by the
+ * File Tree filesystem and service to stream part of a file.
+ */
+export type FileTreeByteRange = { start: number; end: number };
+
+/**
+ * A byte range as asked by a client before the file size is known: `end` null
+ * means "to the end of the file", `suffixLength` means "the last N bytes".
+ */
+export type FileTreeRangeRequest = { start: number; end: number | null } | { suffixLength: number };
+
+/**
+ * Converts one audio file into an AAC `.m4a` that iOS (AVPlayer) and Safari can
+ * play. `cachePathFor` names the converted copy so repeated plays reuse it; the
+ * file tree service only calls `transcodeToAac` when that copy is missing.
+ */
+export type FileTreeMediaTranscoder = {
+  cachePathFor(sourcePath: string, size: number, modifiedAtMs: number): string;
+  transcodeToAac(sourcePath: string, outputPath: string): Promise<void>;
+};
+
 export type FileTreeStats = {
   size: number;
   mtime: Date;
@@ -1288,7 +1310,8 @@ export type FileTreeFileSystem = {
   removeDirectory(directoryPath: string): Promise<void>;
   unlink(filePath: string): Promise<void>;
   copyFile(sourcePath: string, destinationPath: string): Promise<void>;
-  createReadStream(filePath: string): Readable;
+  /** `start`/`end` are inclusive byte offsets, used to serve HTTP Range requests. */
+  createReadStream(filePath: string, range?: FileTreeByteRange): Readable;
 };
 
 /**
@@ -1355,6 +1378,8 @@ export type FileTreeServiceDependencies = {
   projects: FileTreeProjectGateway;
   workspace: FileTreeWorkspaceGateway;
   resolveMimeType(filePath: string): string;
+  /** Converts audio the Apple players cannot decode (Ogg Vorbis, Opus) into AAC. */
+  mediaTranscoder: FileTreeMediaTranscoder;
   fileSystemConcurrency: number;
   logger: FileTreeLogger;
 };
@@ -1373,7 +1398,25 @@ export type FileTreeServices = {
   }>;
   createWorkspaceFolder(folderPath: string): Promise<{ success: true; path: string }>;
   readTextFile(projectId: string, filePath: string): Promise<{ content: string; path: string }>;
-  openFile(projectId: string, filePath: string): Promise<{ contentType: string; stream: Readable }>;
+  /**
+   * Streams a project file. With `range` (parsed from an HTTP Range header)
+   * only those bytes are streamed and `range` comes back clamped to the file;
+   * a range starting past the end yields `unsatisfiable`. Media players
+   * (AVPlayer on iOS, Safari) need this to play audio and video.
+   */
+  openFile(projectId: string, filePath: string, range?: FileTreeRangeRequest): Promise<{
+    contentType: string;
+    size: number;
+    stream: Readable | null;
+    range: FileTreeByteRange | null;
+    unsatisfiable: boolean;
+  }>;
+  /**
+   * Absolute path and MIME type of a version of the project file that every
+   * client can play: the file itself, or an AAC copy for Ogg/Opus audio that
+   * iOS cannot decode. Used by the iOS app and chat media players.
+   */
+  resolvePlayableFile(projectId: string, filePath: string): Promise<{ absolutePath: string; contentType: string }>;
   saveTextFile(projectId: string, filePath: string, content: string): Promise<{
     success: true;
     path: string;

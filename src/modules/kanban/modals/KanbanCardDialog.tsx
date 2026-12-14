@@ -9,6 +9,7 @@ import {
   FlaskConical,
   Loader2,
   MessageSquare,
+  Music,
   Paperclip,
   Play,
   Plus,
@@ -31,7 +32,7 @@ import type {
   Project,
 } from '@/shared/types';
 import { formatRelativeTime } from '@/shared/utils';
-import { ProjectMarkdown } from '@/modules/chat';
+import { ProjectMarkdown, ProjectMediaPlayer } from '@/modules/chat';
 import { MascotCardBlock } from '@/modules/mascot';
 import KanbanAgentActivity from '@/modules/kanban/KanbanAgentActivity';
 import KanbanMergePanel from '@/modules/kanban/KanbanMergePanel';
@@ -575,6 +576,17 @@ export default function KanbanCardDialog({
             <div className="max-h-64 overflow-y-auto"><Markdown text={card.latestAgentReply} projectId={projectId} /></div>
           </div>
         ) : null}
+
+        {card.media && card.media.length > 0 && (
+          <div className="rounded-lg border border-sky-500/25 bg-sky-500/5 p-3" data-testid="kanban-card-media">
+            <div className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-sky-600 dark:text-sky-400">
+              <Music className="h-3.5 w-3.5" /> {t('kanban.media', { defaultValue: 'Media' })}
+            </div>
+            {card.media.map((media) => (
+              <ProjectMediaPlayer key={media.path} projectId={projectId} media={media} />
+            ))}
+          </div>
+        )}
 
         <div className="flex flex-wrap gap-2">
           {isRunning || isQueued || card.agentStatus === 'blocked' ? (

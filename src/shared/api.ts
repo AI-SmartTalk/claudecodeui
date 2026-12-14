@@ -354,6 +354,9 @@ export const api = {
   // media call sites fetch a blob through here instead of using a bare `src`.
   readFileBlob: (projectId: string, filePath: string, options: ApiRequestOptions = {}) =>
     get(fileContentPath(projectId, filePath), options),
+  // Same file in a format every browser plays (Ogg/Opus come back as AAC, which Safari needs).
+  readPlayableBlob: (projectId: string, filePath: string, options: ApiRequestOptions = {}) =>
+    get(`/api/file-tree/projects/${projectId}/files/playable${query({ path: filePath })}`, options),
   saveFile: (projectId: string, filePath: string, content: string) =>
     put(`/api/file-tree/projects/${projectId}/file`, { filePath, content }),
   getFiles: (projectId: string, options: ApiRequestOptions = {}) =>

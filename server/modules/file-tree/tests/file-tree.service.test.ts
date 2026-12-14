@@ -90,6 +90,10 @@ function createDependencies(
       resolveReadOnlyRootPath: async () => null,
     },
     resolveMimeType: () => 'text/plain',
+    mediaTranscoder: {
+      cachePathFor: () => '/nonexistent/cache.m4a',
+      transcodeToAac: async () => { throw new Error('unexpected transcode'); },
+    },
     fileSystemConcurrency: 4,
     logger: { error: () => undefined },
   };
@@ -403,7 +407,13 @@ test('createEntry performs filesystem mutation only through the injected adapter
  * which is the only way to exercise the read-only roots: the whole guarantee
  * rests on `realpath` resolving symlinks before the comparison.
  */
-function createRealFileSystemService(projectRoot: string): FileTreeServices {
+function createRealFileSystemService(
+  projectRoot: string,
+  mediaTranscoder: FileTreeServiceDependencies['mediaTranscoder'] = {
+    cachePathFor: () => path.join(projectRoot, '.cache.m4a'),
+    transcodeToAac: async () => { throw new Error('unexpected transcode'); },
+  },
+): FileTreeServices {
   return createFileTreeService({
     fileSystem: {
       access: (candidatePath) => fsPromises.access(candidatePath),
@@ -424,7 +434,7 @@ function createRealFileSystemService(projectRoot: string): FileTreeServices {
       },
       unlink: (filePath) => fsPromises.unlink(filePath),
       copyFile: (source, destination) => fsPromises.copyFile(source, destination),
-      createReadStream: (filePath) => createReadStream(filePath),
+      createReadStream: (filePath, range) => createReadStream(filePath, range),
     },
     projects: { getProjectPathById: async () => projectRoot },
     workspace: {
@@ -433,6 +443,7 @@ function createRealFileSystemService(projectRoot: string): FileTreeServices {
       resolveReadOnlyRootPath: (candidatePath) => resolveReadOnlyRootPath(candidatePath),
     },
     resolveMimeType: () => 'text/plain',
+    mediaTranscoder,
     fileSystemConcurrency: 4,
     logger: { error: () => undefined },
   });
@@ -458,7 +469,7 @@ test('the temp directory can be browsed and read, but never written to', async (
     assert.equal(opened.content, 'what the agent found');
 
     const streamed = await service.openFile('project-1', outputPath);
-    streamed.stream.destroy();
+    streamed.stream?.destroy();
 
     // Read-only means read-only: nothing may be created or changed there.
     await assert.rejects(
@@ -529,5 +540,63 @@ test('reading through a symlink out of the temp directory is still refused', asy
     await fsPromises.rm(temporaryDirectory, { recursive: true, force: true });
     await fsPromises.rm(projectRoot, { recursive: true, force: true });
     await fsPromises.rm(outsideDirectory, { recursive: true, force: true });
+  }
+});
+
+test('openFile streams only the asked byte range so media players can seek', async () => {
+  const projectRoot = await fsPromises.mkdtemp(path.join(os.tmpdir(), 'file-tree-range-'));
+  try {
+    await fsPromises.writeFile(path.join(projectRoot, 'song.mp3'), '0123456789', 'utf8');
+    const service = createRealFileSystemService(projectRoot);
+
+    const partial = await service.openFile('project-1', 'song.mp3', { start: 2, end: 5 });
+    assert.equal(partial.size, 10);
+    assert.deepEqual(partial.range, { start: 2, end: 5 });
+    const chunks: Buffer[] = [];
+    for await (const chunk of partial.stream!) chunks.push(chunk as Buffer);
+    assert.equal(Buffer.concat(chunks).toString('utf8'), '2345');
+
+    const tail = await service.openFile('project-1', 'song.mp3', { suffixLength: 3 });
+    assert.deepEqual(tail.range, { start: 7, end: 9 });
+    tail.stream?.destroy();
+
+    const beyond = await service.openFile('project-1', 'song.mp3', { start: 50, end: null });
+    assert.equal(beyond.unsatisfiable, true);
+    assert.equal(beyond.stream, null);
+  } finally {
+    await fsPromises.rm(projectRoot, { recursive: true, force: true });
+  }
+});
+
+test('resolvePlayableFile converts Ogg audio once and serves mp3 as is', async () => {
+  const projectRoot = await fsPromises.mkdtemp(path.join(os.tmpdir(), 'file-tree-playable-'));
+  try {
+    await fsPromises.mkdir(path.join(projectRoot, 'Music'));
+    await fsPromises.writeFile(path.join(projectRoot, 'Music', 'boss.ogg'), 'vorbis', 'utf8');
+    await fsPromises.writeFile(path.join(projectRoot, 'Music', 'theme.mp3'), 'mpeg', 'utf8');
+    const conversions: string[] = [];
+    const cachePath = path.join(projectRoot, 'cache', 'boss.m4a');
+    const service = createRealFileSystemService(projectRoot, {
+      cachePathFor: () => cachePath,
+      transcodeToAac: async (source, output) => {
+        conversions.push(source);
+        await fsPromises.mkdir(path.dirname(output), { recursive: true });
+        await fsPromises.writeFile(output, 'aac', 'utf8');
+      },
+    });
+
+    const [first, second] = await Promise.all([
+      service.resolvePlayableFile('project-1', 'Music/boss.ogg'),
+      service.resolvePlayableFile('project-1', 'Music/boss.ogg'),
+    ]);
+    assert.deepEqual(first, { absolutePath: cachePath, contentType: 'audio/mp4' });
+    assert.deepEqual(second, first);
+    await service.resolvePlayableFile('project-1', 'Music/boss.ogg');
+    assert.equal(conversions.length, 1);
+
+    const mp3 = await service.resolvePlayableFile('project-1', 'Music/theme.mp3');
+    assert.equal(path.basename(mp3.absolutePath), 'theme.mp3');
+  } finally {
+    await fsPromises.rm(projectRoot, { recursive: true, force: true });
   }
 });

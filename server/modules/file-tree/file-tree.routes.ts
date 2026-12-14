@@ -3,6 +3,7 @@ import type { NextFunction, Request, RequestHandler, Response } from 'express';
 
 import type {
   FileTreeLogger,
+  FileTreeRangeRequest,
   FileTreeServices,
   FileTreeUploadedFile,
 } from '@/shared/types.js';
@@ -35,6 +36,22 @@ function readRequiredString(value: unknown, fieldName: string, message?: string)
 
 function readOptionalString(value: unknown): string | null {
   return typeof value === 'string' ? value : null;
+}
+
+/**
+ * Parses a single-range `Range: bytes=…` header. Anything else (missing,
+ * multiple ranges, other units, garbage) means "send the whole file", which
+ * HTTP allows a server to do for a Range it does not support.
+ */
+export function readByteRange(header: string | undefined): FileTreeRangeRequest | undefined {
+  const match = header?.trim().match(/^bytes=(\d*)-(\d*)$/);
+  if (!match || (!match[1] && !match[2])) {
+    return undefined;
+  }
+  if (!match[1]) {
+    return { suffixLength: Number(match[2]) };
+  }
+  return { start: Number(match[1]), end: match[2] ? Number(match[2]) : null };
 }
 
 function readProjectId(request: Request): string {
@@ -132,15 +149,38 @@ export function createFileTreeRouter(
 
   router.get('/projects/:projectId/files/content', createRouteHandler(async (request, response) => {
     const filePath = readRequiredString(request.query.path, 'path', 'Invalid file path');
-    const file = await services.openFile(readProjectId(request), filePath);
+    const file = await services.openFile(readProjectId(request), filePath, readByteRange(request.headers.range));
     response.setHeader('Content-Type', file.contentType);
-    file.stream.pipe(response);
-    file.stream.on('error', (error) => {
+    // Media players (AVPlayer, Safari <audio>/<video>) only play what can be fetched in ranges.
+    response.setHeader('Accept-Ranges', 'bytes');
+    if (file.unsatisfiable || !file.stream) {
+      response.setHeader('Content-Range', `bytes */${file.size}`);
+      response.status(416).end();
+      return;
+    }
+    if (file.range) {
+      response.status(206);
+      response.setHeader('Content-Range', `bytes ${file.range.start}-${file.range.end}/${file.size}`);
+      response.setHeader('Content-Length', String(file.range.end - file.range.start + 1));
+    } else {
+      response.setHeader('Content-Length', String(file.size));
+    }
+    const stream = file.stream;
+    stream.pipe(response);
+    stream.on('error', (error) => {
       logger.error('Error streaming File Tree content', error);
       if (!response.headersSent) {
         response.status(500).json({ error: 'Error reading file' });
       }
     });
+  }, logger));
+
+  // A version of the file every player can read (Ogg/Opus converted to AAC),
+  // with Range support from sendFile: the source for iOS and chat media players.
+  router.get('/projects/:projectId/files/playable', createRouteHandler(async (request, response) => {
+    const filePath = readRequiredString(request.query.path, 'path', 'Invalid file path');
+    const playable = await services.resolvePlayableFile(readProjectId(request), filePath);
+    response.sendFile(playable.absolutePath, { headers: { 'Content-Type': playable.contentType }, dotfiles: 'allow' });
   }, logger));
 
   router.put('/projects/:projectId/file', createRouteHandler(async (request, response) => {

@@ -23,9 +23,8 @@ export function getWorkspaceMediaKind(src?: string): MarkdownMediaKind | null {
 
 type LoadedMedia = { key: string; url: string | null; failed: boolean };
 
-// Fetches the file through the authenticated route (a bare <audio src> cannot
-// carry the auth header) and exposes it as an object URL, with the MIME type
-// pinned from the extension when the server sends a generic one.
+// Fetches the playable version through the authenticated route (a bare
+// <audio src> cannot carry the auth header) and exposes it as an object URL.
 function useWorkspaceMediaUrl(src: string, projectId: string | null) {
   const key = `${projectId ?? ''}:${src}`;
   const [loaded, setLoaded] = useState<LoadedMedia | null>(null);
@@ -40,17 +39,16 @@ function useWorkspaceMediaUrl(src: string, projectId: string | null) {
 
     const load = async () => {
       try {
-        const response = await api.readFileBlob(projectId, path, { signal: controller.signal });
+        const response = await api.readPlayableBlob(projectId, path, { signal: controller.signal });
         if (!response.ok) {
           setLoaded({ key, url: null, failed: true });
           return;
         }
         const blob = await response.blob();
+        // The playable route already converts Ogg/Opus to AAC; only fill a missing type.
         const fallbackMime = getPreviewMimeType(path);
-        const kind = getPreviewKind(path);
         const isGeneric = !blob.type || blob.type === 'application/octet-stream';
-        const mislabeled = Boolean(kind) && Boolean(fallbackMime) && !blob.type.startsWith(`${kind}/`);
-        const typed = (isGeneric || mislabeled) && fallbackMime ? new Blob([blob], { type: fallbackMime }) : blob;
+        const typed = isGeneric && fallbackMime ? new Blob([blob], { type: fallbackMime }) : blob;
         if (controller.signal.aborted) {
           return;
         }

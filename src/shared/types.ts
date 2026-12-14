@@ -1934,8 +1934,11 @@ export type KanbanRelease = {
   cards: KanbanCard[];
 };
 
-/** A card with its comment thread, as the card detail view loads it. */
-export type KanbanCardDetails = KanbanCard & { comments: KanbanComment[] };
+/** A project file (music, video, image) the agent linked in its replies; shown with a player in the card's "Médias" section. `path` is relative to the project root. */
+export type KanbanCardMedia = { path: string; name: string; kind: 'audio' | 'video' | 'image' };
+
+/** A card with its comment thread and linked media, as the card detail view loads it. */
+export type KanbanCardDetails = KanbanCard & { comments: KanbanComment[]; media?: KanbanCardMedia[] };
 
 // ---------------------------
 

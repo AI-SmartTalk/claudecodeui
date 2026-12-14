@@ -172,6 +172,9 @@ function createGitignoreEntryFilter(
  * Every filesystem, project, workspace, environment, and logging dependency is
  * required explicitly so this service has no machine-wide production defaults.
  */
+// Audio formats AVPlayer (iOS) and Safari cannot decode; they are served as AAC.
+const NEEDS_AAC_TRANSCODE = /\.(ogg|oga|opus)$/i;
+
 export function createFileTreeService(dependencies: FileTreeServiceDependencies): FileTreeServices {
   const fileSystem = dependencies.fileSystem;
   const concurrencyLimit = Number.isFinite(dependencies.fileSystemConcurrency)
@@ -179,6 +182,7 @@ export function createFileTreeService(dependencies: FileTreeServiceDependencies)
     ? Math.floor(dependencies.fileSystemConcurrency)
     : 1;
   const { acquire, release } = createConcurrencyLimiter(concurrencyLimit);
+  const transcodesInFlight = new Map<string, Promise<void>>();
 
   async function resolveProjectRoot(projectId: string): Promise<string> {
     const projectRoot = await dependencies.projects.getProjectPathById(projectId);
@@ -463,19 +467,75 @@ export function createFileTreeService(dependencies: FileTreeServiceDependencies)
       }
     },
 
-    async openFile(projectId, filePath) {
+    async openFile(projectId, filePath, range) {
       const projectRoot = await resolveProjectRoot(projectId);
       const resolvedPath = await resolveReadablePath(projectRoot, filePath);
+      let size: number;
       try {
-        await fileSystem.access(resolvedPath);
+        size = (await fileSystem.stat(resolvedPath)).size;
       } catch {
         throw createFileTreeError('File not found', 404, 'FILE_NOT_FOUND');
       }
+      const contentType = dependencies.resolveMimeType(resolvedPath);
 
+      if (!range) {
+        return { contentType, size, stream: fileSystem.createReadStream(resolvedPath), range: null, unsatisfiable: false };
+      }
+      const byteRange = 'suffixLength' in range
+        ? { start: Math.max(0, size - range.suffixLength), end: size - 1 }
+        : { start: range.start, end: Math.min(range.end ?? size - 1, size - 1) };
+      if (size === 0 || byteRange.start >= size || byteRange.end < byteRange.start) {
+        return { contentType, size, stream: null, range: null, unsatisfiable: true };
+      }
       return {
-        contentType: dependencies.resolveMimeType(resolvedPath),
-        stream: fileSystem.createReadStream(resolvedPath),
+        contentType,
+        size,
+        stream: fileSystem.createReadStream(resolvedPath, byteRange),
+        range: byteRange,
+        unsatisfiable: false,
       };
+    },
+
+    async resolvePlayableFile(projectId, filePath) {
+      const projectRoot = await resolveProjectRoot(projectId);
+      const resolvedPath = await resolveReadablePath(projectRoot, filePath);
+      let stats: { size: number; mtime: Date; isDirectory(): boolean };
+      try {
+        stats = await fileSystem.stat(resolvedPath);
+      } catch {
+        throw createFileTreeError('File not found', 404, 'FILE_NOT_FOUND');
+      }
+      if (stats.isDirectory()) {
+        throw createFileTreeError('Path is a directory, not a file', 400, 'PATH_IS_DIRECTORY');
+      }
+      if (!NEEDS_AAC_TRANSCODE.test(resolvedPath)) {
+        return { absolutePath: resolvedPath, contentType: dependencies.resolveMimeType(resolvedPath) };
+      }
+
+      const cachedPath = dependencies.mediaTranscoder.cachePathFor(resolvedPath, stats.size, stats.mtime.getTime());
+      let ready = false;
+      try {
+        await fileSystem.access(cachedPath);
+        ready = true;
+      } catch {
+        // Not converted yet.
+      }
+      if (!ready) {
+        // Concurrent plays of the same file share one conversion.
+        let pending = transcodesInFlight.get(cachedPath);
+        if (!pending) {
+          pending = dependencies.mediaTranscoder.transcodeToAac(resolvedPath, cachedPath)
+            .finally(() => transcodesInFlight.delete(cachedPath));
+          transcodesInFlight.set(cachedPath, pending);
+        }
+        try {
+          await pending;
+        } catch (error) {
+          dependencies.logger.error('Audio conversion failed', error);
+          throw createFileTreeError('This audio file could not be converted for playback', 422, 'MEDIA_TRANSCODE_FAILED');
+        }
+      }
+      return { absolutePath: cachedPath, contentType: 'audio/mp4' };
     },
 
     async saveTextFile(projectId, filePath, content) {

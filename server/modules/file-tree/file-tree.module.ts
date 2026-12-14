@@ -1,6 +1,9 @@
-import { randomUUID } from 'node:crypto';
+import { execFile } from 'node:child_process';
+import { createHash, randomUUID } from 'node:crypto';
 import fs, { promises as fsPromises } from 'node:fs';
 import os from 'node:os';
+import path from 'node:path';
+import { promisify } from 'node:util';
 
 import mime from 'mime-types';
 import multer from 'multer';
@@ -11,6 +14,7 @@ import { createFileTreeService } from '@/modules/file-tree/file-tree.service.js'
 import type {
   FileTreeFileSystem,
   FileTreeLogger,
+  FileTreeMediaTranscoder,
   FileTreeProjectGateway,
   FileTreeWorkspaceGateway,
 } from '@/shared/types.js';
@@ -53,7 +57,7 @@ const fileTreeFileSystem: FileTreeFileSystem = {
   },
   unlink: (filePath) => fsPromises.unlink(filePath),
   copyFile: (sourcePath, destinationPath) => fsPromises.copyFile(sourcePath, destinationPath),
-  createReadStream: (filePath) => fs.createReadStream(filePath),
+  createReadStream: (filePath, range) => fs.createReadStream(filePath, range ? { start: range.start, end: range.end } : undefined),
 };
 
 /**
@@ -76,6 +80,38 @@ const fileTreeWorkspace: FileTreeWorkspaceGateway = {
   resolveReadOnlyRootPath: (candidatePath) => resolveReadOnlyRootPath(candidatePath),
 };
 
+const execFileAsync = promisify(execFile);
+
+/** Converted audio lives next to the other app data, keyed by source path, size and mtime. */
+const MEDIA_CACHE_DIRECTORY = path.join(os.homedir(), '.cloudcli', 'media-cache');
+
+/**
+ * ffmpeg-backed AAC conversion so Ogg/Opus project audio plays on iOS. The
+ * output is written to a temporary name and renamed, so a half-written file is
+ * never served from the cache.
+ */
+const fileTreeMediaTranscoder: FileTreeMediaTranscoder = {
+  cachePathFor: (sourcePath, size, modifiedAtMs) => {
+    const key = createHash('sha1').update(`${sourcePath}:${size}:${modifiedAtMs}`).digest('hex');
+    return path.join(MEDIA_CACHE_DIRECTORY, `${key}.m4a`);
+  },
+  async transcodeToAac(sourcePath, outputPath) {
+    await fsPromises.mkdir(path.dirname(outputPath), { recursive: true });
+    const temporaryPath = `${outputPath}.${randomUUID()}.part.m4a`;
+    try {
+      await execFileAsync(
+        process.env.FFMPEG_PATH || 'ffmpeg',
+        ['-hide_banner', '-loglevel', 'error', '-y', '-i', sourcePath, '-vn', '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', temporaryPath],
+        { timeout: 120_000 },
+      );
+      await fsPromises.rename(temporaryPath, outputPath);
+    } catch (error) {
+      await fsPromises.rm(temporaryPath, { force: true });
+      throw error;
+    }
+  },
+};
+
 const fileTreeLogger: FileTreeLogger = {
   error: (message, error) => console.error(message, error),
 };
@@ -85,6 +121,7 @@ const fileTreeServices = createFileTreeService({
   projects: fileTreeProjects,
   workspace: fileTreeWorkspace,
   resolveMimeType: (filePath) => mime.lookup(filePath) || 'application/octet-stream',
+  mediaTranscoder: fileTreeMediaTranscoder,
   fileSystemConcurrency: readFileSystemConcurrency(),
   logger: fileTreeLogger,
 });

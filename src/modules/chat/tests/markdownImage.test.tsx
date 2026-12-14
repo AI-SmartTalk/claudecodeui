@@ -7,9 +7,11 @@ import { Markdown } from '@/modules/chat/transcript/Markdown';
 import { MarkdownWorkspaceContext } from '@/modules/chat/context/MarkdownWorkspaceContext';
 
 const readFileBlob = vi.fn();
+const readPlayableBlob = vi.fn();
 vi.mock('@/shared/api', () => ({
   api: {
     readFileBlob: (...args: unknown[]) => readFileBlob(...args),
+    readPlayableBlob: (...args: unknown[]) => readPlayableBlob(...args),
   },
 }));
 
@@ -30,6 +32,7 @@ URL.revokeObjectURL = revokeObjectURL;
 
 beforeEach(() => {
   readFileBlob.mockReset();
+  readPlayableBlob.mockReset();
   createObjectURL.mockClear();
   revokeObjectURL.mockClear();
 });
@@ -96,21 +99,21 @@ test('the image is revoked when the markdown unmounts', async () => {
   await waitFor(() => assert.equal(revokeObjectURL.mock.calls[0]?.[0], OBJECT_URL));
 });
 
-test('a workspace audio link renders an inline player fed by the project files route', async () => {
-  readFileBlob.mockResolvedValue({ ok: true, blob: async () => new Blob(['mp3'], { type: 'application/octet-stream' }) });
+test('a workspace Ogg link renders an inline player fed by the playable route (AAC for Safari)', async () => {
+  readPlayableBlob.mockResolvedValue({ ok: true, blob: async () => new Blob(['aac'], { type: 'audio/mp4' }) });
 
-  const { container, findByTestId } = renderInProject('Écoute : [Nueva canción](musica/cancion.mp3)\n');
+  const { container, findByTestId } = renderInProject('Écoute : [Nueva canción](musica/cancion.ogg)\n');
 
   await findByTestId('markdown-media');
   await waitFor(() => {
     const audio = container.querySelector('audio');
     assert.equal(audio?.getAttribute('src'), OBJECT_URL);
   });
-  assert.equal(readFileBlob.mock.calls[0][1], 'musica/cancion.mp3');
+  assert.equal(readPlayableBlob.mock.calls[0][1], 'musica/cancion.ogg');
 });
 
 test('a workspace video referenced with image syntax renders a video player', async () => {
-  readFileBlob.mockResolvedValue({ ok: true, blob: async () => new Blob(['mp4'], { type: 'video/mp4' }) });
+  readPlayableBlob.mockResolvedValue({ ok: true, blob: async () => new Blob(['mp4'], { type: 'video/mp4' }) });
 
   const { container } = renderInProject('![demo](videos/demo.mp4)\n');
 

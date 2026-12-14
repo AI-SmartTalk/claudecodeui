@@ -292,7 +292,7 @@ function buildBriefPrompt(
 // Tells the agent that chat renders project audio/video/image files inline, so
 // it links them instead of copying them anywhere (the user listens from the iPhone app).
 const MEDIA_LINK_HINT =
-  'Le chat sait lire les fichiers du projet : si ton travail produit ou modifie un son, une musique, une vidéo ou une image que je dois écouter ou voir, ne les copie nulle part et ne les décris pas seulement. Mets dans ta réponse finale un lien markdown vers le fichier, avec son chemin relatif à la racine du projet (ex. `[Nouvelle musique](assets/music/theme.mp3)` ; `![capture](docs/shot.png)` pour une image). Le lien s\'affiche comme un lecteur audio/vidéo intégré (mp3, wav, m4a, ogg, flac, mp4, webm, mov…), y compris depuis l\'iPhone.';
+  'Le chat sait lire les fichiers du projet : si ton travail produit ou modifie un son, une musique, une vidéo ou une image que je dois écouter ou voir, ne les copie nulle part et ne les décris pas seulement. Mets dans ta réponse finale un lien markdown vers le fichier, avec son chemin relatif à la racine du projet (ex. `[Nouvelle musique](assets/music/theme.mp3)` ; `![capture](docs/shot.png)` pour une image). Chaque fichier lié apparaît dans la section « Médias » de la carte avec un lecteur intégré (mp3, wav, m4a, ogg, flac, mp4, webm, mov…, les .ogg sont convertis pour l\'iPhone).';
 
 /** A follow-up turn on a card's existing conversation, carrying the new comments. */
 function buildFollowUpPrompt(card: KanbanCardRow, comments: KanbanCommentRow[]): string {

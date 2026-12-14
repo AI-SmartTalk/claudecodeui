@@ -58,6 +58,12 @@ const readDraftScope = (value: unknown): string => {
   return scope;
 };
 
+/**
+ * The accent palette ids a client may store; kept in step with the web and iOS
+ * apps so a choice synced from one resolves on the other.
+ */
+const ACCENT_THEMES = ['violet', 'ocean', 'mint', 'coral', 'sun', 'rose', 'graphite'];
+
 const readPreferenceUpdates = (body: unknown): Record<string, unknown> => {
   if (!body || typeof body !== 'object' || Array.isArray(body)) {
     throw new AppError('Preferences must be sent as an object', {
@@ -74,6 +80,19 @@ const readPreferenceUpdates = (body: unknown): Record<string, unknown> => {
         statusCode: 400,
       });
     }
+  }
+
+  // null clears the choice back to the default palette.
+  const accentTheme = updates.accentTheme;
+  if (
+    accentTheme !== undefined
+    && accentTheme !== null
+    && !(typeof accentTheme === 'string' && ACCENT_THEMES.includes(accentTheme))
+  ) {
+    throw new AppError(`accentTheme must be one of: ${ACCENT_THEMES.join(', ')}`, {
+      code: 'INVALID_ACCENT_THEME',
+      statusCode: 400,
+    });
   }
 
   return updates;

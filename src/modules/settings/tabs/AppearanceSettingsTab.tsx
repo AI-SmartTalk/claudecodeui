@@ -1,7 +1,10 @@
 import { useTranslation } from 'react-i18next';
 
+import { ACCENT_THEMES } from '@/shared/constants';
+import { useTheme } from '@/shared/context/ThemeContext';
 import { DarkModeToggle } from '@/shared/ui';
-import type { CodeEditorSettingsState, ProjectSortOrder } from '@/shared/types';
+import { cn } from '@/shared/utils';
+import type { AccentTheme, CodeEditorSettingsState, ProjectSortOrder } from '@/shared/types';
 import { LanguageSelector } from '@/modules/i18n';
 import SettingsCard from '@/modules/settings/SettingsCard';
 import SettingsRow from '@/modules/settings/SettingsRow';
@@ -29,6 +32,9 @@ export default function AppearanceSettingsTab({
   onCodeEditorFontSizeChange,
 }: AppearanceSettingsTabProps) {
   const { t } = useTranslation('settings');
+  const { accentTheme, setAccentTheme } = useTheme();
+  // 'default' is the unset choice; it is previewed with its own swatch but stored as null.
+  const swatches: Array<AccentTheme | 'default'> = ['default', ...ACCENT_THEMES];
 
   return (
     <div className="space-y-8">
@@ -40,6 +46,47 @@ export default function AppearanceSettingsTab({
           >
             <DarkModeToggle ariaLabel={t('appearanceSettings.darkMode.label')} />
           </SettingsRow>
+        </SettingsCard>
+      </SettingsSection>
+
+      <SettingsSection title={t('appearanceSettings.accent.label')}>
+        <SettingsCard>
+          {/* A full-width block rather than a SettingsRow: seven swatches do not fit beside a label. */}
+          <div className="space-y-3 p-4">
+            <div>
+              <div className="text-sm font-medium text-foreground">{t('appearanceSettings.accent.label')}</div>
+              <div className="text-sm text-muted-foreground">{t('appearanceSettings.accent.description')}</div>
+            </div>
+            <div role="radiogroup" aria-label={t('appearanceSettings.accent.label')} className="flex flex-wrap gap-2">
+              {swatches.map((swatch) => {
+                const isSelected = (accentTheme ?? 'default') === swatch;
+                const name = t(`appearanceSettings.accent.options.${swatch}`);
+                return (
+                  <button
+                    key={swatch}
+                    type="button"
+                    role="radio"
+                    aria-checked={isSelected}
+                    aria-label={name}
+                    title={name}
+                    data-accent={swatch}
+                    onClick={() => setAccentTheme(swatch === 'default' ? null : swatch)}
+                    className={cn(
+                      'flex touch-manipulation flex-col items-center gap-1.5 rounded-lg border p-2 transition-colors',
+                      isSelected ? 'border-primary bg-accent' : 'border-border hover:bg-accent',
+                    )}
+                  >
+                    {/* The swatch carries its own data-accent, so these colours preview that palette in the active light/dark mode. */}
+                    <span className="flex h-7 w-12 overflow-hidden rounded-md border border-border">
+                      <span className="w-2/3 bg-primary" />
+                      <span className="w-1/3 bg-accent" />
+                    </span>
+                    <span className="text-xs text-foreground">{name}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
         </SettingsCard>
       </SettingsSection>
 

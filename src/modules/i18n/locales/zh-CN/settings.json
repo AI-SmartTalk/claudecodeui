@@ -200,6 +200,20 @@
         "label": "字体大小",
         "description": "编辑器字体大小（px）"
       }
+    },
+    "accent": {
+      "label": "Accent colour",
+      "description": "Colour palette used across the app",
+      "options": {
+        "default": "Default",
+        "violet": "Violet",
+        "ocean": "Ocean",
+        "mint": "Mint",
+        "coral": "Coral",
+        "sun": "Sun",
+        "rose": "Rose",
+        "graphite": "Graphite"
+      }
     }
   },
   "mcpForm": {

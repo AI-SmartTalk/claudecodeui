@@ -200,6 +200,20 @@
         "label": "Font Size",
         "description": "Editor font size in pixels"
       }
+    },
+    "accent": {
+      "label": "Accent colour",
+      "description": "Colour palette used across the app",
+      "options": {
+        "default": "Default",
+        "violet": "Violet",
+        "ocean": "Ocean",
+        "mint": "Mint",
+        "coral": "Coral",
+        "sun": "Sun",
+        "rose": "Rose",
+        "graphite": "Graphite"
+      }
     }
   },
   "mcpForm": {

@@ -1,5 +1,6 @@
 import { api } from '@/shared/api';
 import { CODE_EDITOR_STORAGE_KEYS } from '@/shared/constants';
+import type { AccentTheme } from '@/shared/types';
 
 /**
  * The one reader and writer for the settings that used to live in browser
@@ -18,6 +19,8 @@ import { CODE_EDITOR_STORAGE_KEYS } from '@/shared/constants';
 /** Every setting the server stores for a user. */
 export type UserPreferences = {
   theme: 'light' | 'dark';
+  /** Accent palette; absent or null means the original blue palette. */
+  accentTheme: AccentTheme | null;
   userLanguage: string;
   tasksEnabled: boolean;
   projectSortOrder: 'name' | 'date';
@@ -55,6 +58,8 @@ const SERVER_WRITE_DEBOUNCE_MS = 400;
  */
 const LEGACY_STORAGE_KEYS: Record<UserPreferenceKey, string> = {
   theme: 'theme',
+  // Never lived in localStorage: there is nothing to migrate.
+  accentTheme: '',
   userLanguage: 'userLanguage',
   tasksEnabled: 'tasks-enabled',
   projectSortOrder: 'claude-settings',
@@ -211,6 +216,10 @@ function readLegacyPreference(key: UserPreferenceKey): unknown {
   }
 
   if (raw === null) {
+    return undefined;
+  }
+
+  if (key === 'accentTheme') {
     return undefined;
   }
 

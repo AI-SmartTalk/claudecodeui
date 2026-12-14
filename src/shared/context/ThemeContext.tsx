@@ -1,6 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 
+import { ACCENT_THEMES } from '@/shared/constants';
+import type { AccentTheme } from '@/shared/types';
 import {
   readUserPreference,
   subscribeToUserPreferences,
@@ -10,6 +12,15 @@ import {
 type ThemeContextValue = {
   isDarkMode: boolean;
   toggleDarkMode: () => void;
+  /** The chosen accent palette, or null for the original blue one. */
+  accentTheme: AccentTheme | null;
+  setAccentTheme: (accent: AccentTheme | null) => void;
+};
+
+// A stored value from a newer client (or a corrupted one) must not reach the DOM.
+const readStoredAccent = (): AccentTheme | null => {
+  const stored = readUserPreference<string | null>('accentTheme', null);
+  return ACCENT_THEMES.find((accent) => accent === stored) ?? null;
 };
 
 const ThemeContext = createContext<ThemeContextValue | null>(null);
@@ -41,6 +52,10 @@ export const ThemeProvider = ({ children }: { children: ReactNode }) => {
     return false;
   });
 
+  // The accent is applied from state, like the theme, and likewise only ever
+  // written when the user picks one.
+  const [accentTheme, setAccentThemeState] = useState<AccentTheme | null>(readStoredAccent);
+
   // The theme now lives in auth.db, so a change made on another device (or in
   // another tab) arrives through the preference store rather than a re-render.
   useEffect(() => subscribeToUserPreferences(() => {
@@ -48,7 +63,22 @@ export const ThemeProvider = ({ children }: { children: ReactNode }) => {
     if (savedTheme) {
       setIsDarkMode(savedTheme === 'dark');
     }
+    setAccentThemeState(readStoredAccent());
   }), []);
+
+  // No attribute at all means the original palette.
+  useEffect(() => {
+    if (accentTheme) {
+      document.documentElement.setAttribute('data-accent', accentTheme);
+    } else {
+      document.documentElement.removeAttribute('data-accent');
+    }
+  }, [accentTheme]);
+
+  const setAccentTheme = useCallback((accent: AccentTheme | null) => {
+    setAccentThemeState(accent);
+    writeUserPreference('accentTheme', accent);
+  }, []);
 
   // Applying the theme to the document and persisting it are deliberately
   // separate. Persisting from here would also fire on mount — before the stored
@@ -114,8 +144,8 @@ export const ThemeProvider = ({ children }: { children: ReactNode }) => {
   // A fresh object here would re-render every consumer in the app on any
   // render of this provider, theme change or not.
   const value = useMemo<ThemeContextValue>(
-    () => ({ isDarkMode, toggleDarkMode }),
-    [isDarkMode, toggleDarkMode],
+    () => ({ isDarkMode, toggleDarkMode, accentTheme, setAccentTheme }),
+    [isDarkMode, toggleDarkMode, accentTheme, setAccentTheme],
   );
 
   return (

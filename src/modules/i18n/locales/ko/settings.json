@@ -200,6 +200,20 @@
         "label": "글꼴 크기",
         "description": "에디터 글꼴 크기 (픽셀)"
       }
+    },
+    "accent": {
+      "label": "Accent colour",
+      "description": "Colour palette used across the app",
+      "options": {
+        "default": "Default",
+        "violet": "Violet",
+        "ocean": "Ocean",
+        "mint": "Mint",
+        "coral": "Coral",
+        "sun": "Sun",
+        "rose": "Rose",
+        "graphite": "Graphite"
+      }
     }
   },
   "mcpForm": {

@@ -119,6 +119,166 @@
   }
 }
 
+/*
+ * Accent palettes. The attribute sits on <html> (see ThemeContext); the
+ * descendant selectors let a settings swatch carry its own data-accent and
+ * preview its palette inside whichever light/dark mode is active. "default"
+ * only exists for that preview: an unset accent puts no attribute on <html>.
+ */
+@layer base {
+  [data-accent="default"] {
+    --primary: 221.2 83.2% 53.3%;
+    --primary-foreground: 210 40% 98%;
+    --ring: 221.2 83.2% 53.3%;
+    --accent: 44 15% 91%;
+    --nav-tab-glow: 221.2 83.2% 53.3% / 0.18;
+    --nav-tab-ring: 221.2 83.2% 53.3% / 0.10;
+    --nav-input-focus-ring: 221.2 83.2% 53.3% / 0.22;
+  }
+  .dark [data-accent="default"] {
+    --primary: 217.2 91.2% 59.8%;
+    --primary-foreground: 0 0% 8%;
+    --ring: 217.2 91.2% 59.8%;
+    --accent: 0 0% 17%;
+    --nav-tab-glow: 217.2 91.2% 59.8% / 0.18;
+    --nav-tab-ring: 217.2 91.2% 59.8% / 0.10;
+    --nav-input-focus-ring: 217.2 91.2% 59.8% / 0.22;
+  }
+  [data-accent="violet"] {
+    --primary: 262 83% 58%;
+    --primary-foreground: 0 0% 100%;
+    --ring: 262 83% 58%;
+    --accent: 262 40% 94%;
+    --nav-tab-glow: 262 83% 58% / 0.18;
+    --nav-tab-ring: 262 83% 58% / 0.10;
+    --nav-input-focus-ring: 262 83% 58% / 0.22;
+  }
+  .dark[data-accent="violet"],
+  .dark [data-accent="violet"] {
+    --primary: 263 90% 66%;
+    --primary-foreground: 0 0% 8%;
+    --ring: 263 90% 66%;
+    --accent: 263 25% 20%;
+    --nav-tab-glow: 263 90% 66% / 0.18;
+    --nav-tab-ring: 263 90% 66% / 0.10;
+    --nav-input-focus-ring: 263 90% 66% / 0.22;
+  }
+  [data-accent="ocean"] {
+    --primary: 199 89% 40%;
+    --primary-foreground: 0 0% 100%;
+    --ring: 199 89% 40%;
+    --accent: 199 45% 92%;
+    --nav-tab-glow: 199 89% 40% / 0.18;
+    --nav-tab-ring: 199 89% 40% / 0.10;
+    --nav-input-focus-ring: 199 89% 40% / 0.22;
+  }
+  .dark[data-accent="ocean"],
+  .dark [data-accent="ocean"] {
+    --primary: 199 89% 55%;
+    --primary-foreground: 0 0% 8%;
+    --ring: 199 89% 55%;
+    --accent: 199 30% 19%;
+    --nav-tab-glow: 199 89% 55% / 0.18;
+    --nav-tab-ring: 199 89% 55% / 0.10;
+    --nav-input-focus-ring: 199 89% 55% / 0.22;
+  }
+  [data-accent="mint"] {
+    --primary: 160 84% 30%;
+    --primary-foreground: 0 0% 100%;
+    --ring: 160 84% 30%;
+    --accent: 160 35% 91%;
+    --nav-tab-glow: 160 84% 30% / 0.18;
+    --nav-tab-ring: 160 84% 30% / 0.10;
+    --nav-input-focus-ring: 160 84% 30% / 0.22;
+  }
+  .dark[data-accent="mint"],
+  .dark [data-accent="mint"] {
+    --primary: 158 64% 52%;
+    --primary-foreground: 0 0% 8%;
+    --ring: 158 64% 52%;
+    --accent: 160 25% 18%;
+    --nav-tab-glow: 158 64% 52% / 0.18;
+    --nav-tab-ring: 158 64% 52% / 0.10;
+    --nav-input-focus-ring: 158 64% 52% / 0.22;
+  }
+  [data-accent="coral"] {
+    --primary: 12 80% 52%;
+    --primary-foreground: 0 0% 100%;
+    --ring: 12 80% 52%;
+    --accent: 12 60% 93%;
+    --nav-tab-glow: 12 80% 52% / 0.18;
+    --nav-tab-ring: 12 80% 52% / 0.10;
+    --nav-input-focus-ring: 12 80% 52% / 0.22;
+  }
+  .dark[data-accent="coral"],
+  .dark [data-accent="coral"] {
+    --primary: 12 90% 64%;
+    --primary-foreground: 0 0% 8%;
+    --ring: 12 90% 64%;
+    --accent: 12 30% 20%;
+    --nav-tab-glow: 12 90% 64% / 0.18;
+    --nav-tab-ring: 12 90% 64% / 0.10;
+    --nav-input-focus-ring: 12 90% 64% / 0.22;
+  }
+  [data-accent="sun"] {
+    --primary: 38 92% 46%;
+    --primary-foreground: 36 25% 4%;
+    --ring: 38 92% 46%;
+    --accent: 40 70% 91%;
+    --nav-tab-glow: 38 92% 46% / 0.18;
+    --nav-tab-ring: 38 92% 46% / 0.10;
+    --nav-input-focus-ring: 38 92% 46% / 0.22;
+  }
+  .dark[data-accent="sun"],
+  .dark [data-accent="sun"] {
+    --primary: 43 96% 56%;
+    --primary-foreground: 0 0% 8%;
+    --ring: 43 96% 56%;
+    --accent: 40 35% 19%;
+    --nav-tab-glow: 43 96% 56% / 0.18;
+    --nav-tab-ring: 43 96% 56% / 0.10;
+    --nav-input-focus-ring: 43 96% 56% / 0.22;
+  }
+  [data-accent="rose"] {
+    --primary: 336 80% 56%;
+    --primary-foreground: 0 0% 100%;
+    --ring: 336 80% 56%;
+    --accent: 336 55% 94%;
+    --nav-tab-glow: 336 80% 56% / 0.18;
+    --nav-tab-ring: 336 80% 56% / 0.10;
+    --nav-input-focus-ring: 336 80% 56% / 0.22;
+  }
+  .dark[data-accent="rose"],
+  .dark [data-accent="rose"] {
+    --primary: 336 85% 66%;
+    --primary-foreground: 0 0% 8%;
+    --ring: 336 85% 66%;
+    --accent: 336 30% 20%;
+    --nav-tab-glow: 336 85% 66% / 0.18;
+    --nav-tab-ring: 336 85% 66% / 0.10;
+    --nav-input-focus-ring: 336 85% 66% / 0.22;
+  }
+  [data-accent="graphite"] {
+    --primary: 220 9% 32%;
+    --primary-foreground: 0 0% 100%;
+    --ring: 220 9% 32%;
+    --accent: 220 10% 90%;
+    --nav-tab-glow: 220 9% 32% / 0.18;
+    --nav-tab-ring: 220 9% 32% / 0.10;
+    --nav-input-focus-ring: 220 9% 32% / 0.22;
+  }
+  .dark[data-accent="graphite"],
+  .dark [data-accent="graphite"] {
+    --primary: 220 10% 74%;
+    --primary-foreground: 0 0% 8%;
+    --ring: 220 10% 74%;
+    --accent: 220 6% 21%;
+    --nav-tab-glow: 220 10% 74% / 0.18;
+    --nav-tab-ring: 220 10% 74% / 0.10;
+    --nav-input-focus-ring: 220 10% 74% / 0.22;
+  }
+}
+
 @layer base {
   * {
     @apply border-border;

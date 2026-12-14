@@ -2,6 +2,8 @@ import type { TFunction } from 'i18next';
 import type { CSSProperties } from 'react';
 import type { NavigateFunction } from 'react-router-dom';
 
+import type { ACCENT_THEMES } from '@/shared/constants';
+
 //----------------- LLM PROVIDER MODEL CATALOG ------------
 
 /** Identifies which coding-agent CLI backs a session, project selection or model list. */
@@ -1932,3 +1934,10 @@ export type KanbanRelease = {
 
 /** A card with its comment thread, as the card detail view loads it. */
 export type KanbanCardDetails = KanbanCard & { comments: KanbanComment[] };
+
+// ---------------------------
+
+//----------------- ACCENT THEMES ------------
+
+/** One of the accent palette ids (see ACCENT_THEMES); the value stored in the `accentTheme` preference and written to `data-accent`. */
+export type AccentTheme = (typeof ACCENT_THEMES)[number];

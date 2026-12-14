@@ -200,6 +200,20 @@
         "label": "Ukuran Font",
         "description": "Ukuran font editor dalam piksel"
       }
+    },
+    "accent": {
+      "label": "Accent colour",
+      "description": "Colour palette used across the app",
+      "options": {
+        "default": "Default",
+        "violet": "Violet",
+        "ocean": "Ocean",
+        "mint": "Mint",
+        "coral": "Coral",
+        "sun": "Sun",
+        "rose": "Rose",
+        "graphite": "Graphite"
+      }
     }
   },
   "mcpForm": {

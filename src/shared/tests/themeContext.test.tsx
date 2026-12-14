@@ -28,6 +28,7 @@ beforeEach(() => {
   // outlives localStorage.clear() and would leak one test's writes into the next.
   resetUserPreferences();
   document.documentElement.classList.remove('dark');
+  document.documentElement.removeAttribute('data-accent');
 });
 
 test('mounting stores no theme for a user who has never chosen one', () => {
@@ -80,4 +81,42 @@ test('a theme arriving from the store is applied without being written back', ()
 
   assert.equal(result.current.isDarkMode, true);
   assert.equal(readUserPreference('theme', null), 'dark');
+});
+
+test('an unset accent leaves the default palette and stores nothing', () => {
+  const { result } = renderHook(() => useTheme(), { wrapper });
+
+  assert.equal(result.current.accentTheme, null);
+  assert.equal(document.documentElement.hasAttribute('data-accent'), false);
+  assert.equal(readUserPreference<unknown>('accentTheme', null), null);
+});
+
+test('choosing an accent applies data-accent immediately and persists accentTheme', () => {
+  const { result } = renderHook(() => useTheme(), { wrapper });
+
+  act(() => result.current.setAccentTheme('ocean'));
+
+  assert.equal(result.current.accentTheme, 'ocean');
+  assert.equal(document.documentElement.getAttribute('data-accent'), 'ocean');
+  assert.equal(readUserPreference('accentTheme', null), 'ocean');
+  assert.equal(JSON.parse(localStorage.getItem('user-preferences') ?? '{}').accentTheme, 'ocean');
+});
+
+test('a stored accent is applied on the first render, and null restores the default', () => {
+  writeUserPreference('accentTheme', 'rose');
+
+  const { result } = renderHook(() => useTheme(), { wrapper });
+  assert.equal(document.documentElement.getAttribute('data-accent'), 'rose');
+
+  act(() => result.current.setAccentTheme(null));
+  assert.equal(document.documentElement.hasAttribute('data-accent'), false);
+  assert.equal(readUserPreference('accentTheme', null), null);
+});
+
+test('an unknown stored accent is ignored rather than written to the DOM', () => {
+  writeUserPreference('accentTheme', 'neon');
+
+  renderHook(() => useTheme(), { wrapper });
+
+  assert.equal(document.documentElement.hasAttribute('data-accent'), false);
 });

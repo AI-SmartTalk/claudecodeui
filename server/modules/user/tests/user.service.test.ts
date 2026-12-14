@@ -97,6 +97,29 @@ test('savePreferences rejects an over-long preference key', () => {
   assert.throws(() => service.savePreferences(3, { ['k'.repeat(201)]: 1 }), /1-200/);
 });
 
+test('savePreferences persists a known accentTheme and accepts null to clear it', () => {
+  const saved: Array<Record<string, unknown>> = [];
+  const service = createUserService(createDependencies({
+    preferences: {
+      getPreferences: () => ({ accentTheme: 'ocean' }),
+      savePreferences: (_id, updates) => saved.push(updates),
+    },
+  }));
+
+  const result = service.savePreferences(3, { accentTheme: 'ocean' });
+  service.savePreferences(3, { accentTheme: null });
+
+  assert.deepEqual(saved, [{ accentTheme: 'ocean' }, { accentTheme: null }]);
+  assert.deepEqual(result.preferences, { accentTheme: 'ocean' });
+});
+
+test('savePreferences rejects an unknown accentTheme', () => {
+  const service = createUserService(createDependencies());
+
+  assert.throws(() => service.savePreferences(3, { accentTheme: 'neon' }), /accentTheme/);
+  assert.throws(() => service.savePreferences(3, { accentTheme: 7 }), /accentTheme/);
+});
+
 test('saveDraft stores the text and queued message under the given scope', () => {
   const saved: unknown[][] = [];
   const service = createUserService(createDependencies({

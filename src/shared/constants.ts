@@ -239,3 +239,15 @@ export const KANBAN_COLUMN_LABELS: Record<KanbanColumnKey, string> = {
   review: 'To test',
   done: 'Done',
 };
+
+// ---------------------------
+
+//----------------- ACCENT THEMES ------------
+
+/**
+ * The accent palette identifiers, shared with the iOS app and the server's
+ * validation so a choice made on one device resolves on every other. Each id
+ * matches a `[data-accent="<id>"]` block in `index.css`; an unset preference
+ * keeps the original blue palette and puts no attribute on `<html>`.
+ */
+export const ACCENT_THEMES = ['violet', 'ocean', 'mint', 'coral', 'sun', 'rose', 'graphite'] as const;

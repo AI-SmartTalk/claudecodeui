@@ -174,6 +174,20 @@
         "label": "Taille de police",
         "description": "Taille de police de l'éditeur en pixels"
       }
+    },
+    "accent": {
+      "label": "Couleur d’accent",
+      "description": "Palette de couleurs utilisée dans toute l’application",
+      "options": {
+        "default": "Défaut",
+        "violet": "Violet",
+        "ocean": "Océan",
+        "mint": "Menthe",
+        "coral": "Corail",
+        "sun": "Soleil",
+        "rose": "Rose",
+        "graphite": "Graphite"
+      }
     }
   },
   "mcpForm": {

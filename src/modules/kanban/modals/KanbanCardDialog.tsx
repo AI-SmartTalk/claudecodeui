@@ -32,7 +32,7 @@ import type {
   Project,
 } from '@/shared/types';
 import { formatRelativeTime } from '@/shared/utils';
-import { ProjectMarkdown, ProjectMediaPlayer } from '@/modules/chat';
+import { ImageLightbox, ProjectMarkdown, ProjectMediaPlayer } from '@/modules/chat';
 import { MascotCardBlock } from '@/modules/mascot';
 import KanbanAgentActivity from '@/modules/kanban/KanbanAgentActivity';
 import KanbanMergePanel from '@/modules/kanban/KanbanMergePanel';
@@ -91,6 +91,7 @@ function basename(filePath: string): string {
 function AttachmentPreview({ attachment, onRemove }: { attachment: ChatAttachment; onRemove?: () => void }) {
   // Object URL of the fetched image; the endpoint needs the auth header, so a bare <img src> cannot be used.
   const [imageUrl, setImageUrl] = useState<string | null>(null);
+  const [expanded, setExpanded] = useState(false);
   const isImage = isImageAttachment(attachment);
 
   useEffect(() => {
@@ -122,9 +123,9 @@ function AttachmentPreview({ attachment, onRemove }: { attachment: ChatAttachmen
   return (
     <div className="group relative flex items-center gap-2 rounded-md border border-border/60 bg-muted/40 p-1 text-xs">
       {imageUrl ? (
-        <a href={imageUrl} target="_blank" rel="noreferrer">
-          <img src={imageUrl} alt={label} className="h-16 w-16 rounded object-cover" />
-        </a>
+        <button type="button" onClick={() => setExpanded(true)} aria-label={label}>
+          <img src={imageUrl} alt={label} className="h-16 w-16 cursor-zoom-in rounded object-cover" />
+        </button>
       ) : (
         <button
           type="button"
@@ -140,6 +141,7 @@ function AttachmentPreview({ attachment, onRemove }: { attachment: ChatAttachmen
           <Download className="h-3 w-3 shrink-0 opacity-60" />
         </button>
       )}
+      {expanded && imageUrl && <ImageLightbox src={imageUrl} alt={label} onClose={() => setExpanded(false)} />}
       {onRemove && (
         <button
           type="button"

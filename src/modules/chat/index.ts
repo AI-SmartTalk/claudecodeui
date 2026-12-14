@@ -4,3 +4,5 @@ export { getClaudeSettings } from '@/modules/chat/utils/chatStorage';
 export { ProjectMarkdown } from '@/modules/chat/transcript/ProjectMarkdown';
 // ProjectMediaPlayer: used by the kanban card's "Médias" section to play project files.
 export { ProjectMediaPlayer } from '@/modules/chat/transcript/ProjectMediaPlayer';
+// ImageLightbox: used by the kanban card's attachment thumbnails for zoom + download.
+export { ImageLightbox } from '@/modules/chat/transcript/ChatMessageImages';

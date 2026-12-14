@@ -9,6 +9,7 @@ import { useTranslation } from 'react-i18next';
 
 import { MermaidDiagram } from '@/modules/code-editor';
 import { MarkdownImage } from '@/modules/chat/transcript/MarkdownImage';
+import { getWorkspaceMediaKind, MarkdownMedia } from '@/modules/chat/transcript/MarkdownMedia';
 import { normalizeInlineCodeFences } from '@/modules/chat/utils/chatFormatting';
 import { copyTextToClipboard } from '@/shared/utils';
 import { SyntaxHighlighter } from '@/shared/syntaxHighlighter';
@@ -288,6 +289,13 @@ function MarkdownBodyRenderer({ children, breaks = false }: Omit<MarkdownProps, 
         // link text, since models often emit `[src/foo.ts]()` with an empty href.
         const linkText = childrenToText(linkChildren);
         const fileRef = looksLikeFilePath(href) ? href : looksLikeFilePath(linkText) ? linkText : undefined;
+
+        // Audio/video files in the project play inline instead of opening in the editor.
+        const mediaRef = fileRef && !isExternalHref(href) ? stripLineSuffix(fileRef.trim()) : undefined;
+        const mediaKind = getWorkspaceMediaKind(mediaRef);
+        if (mediaRef && mediaKind) {
+          return <MarkdownMedia src={mediaRef} kind={mediaKind} label={linkText !== mediaRef ? linkText : undefined} />;
+        }
 
         if (fileRef && !isExternalHref(href)) {
           return (

@@ -91,6 +91,7 @@ test('the system prompt gives the persona, and the card context for a card sessi
     const projectPrompt = mascotService.buildSystemPrompt(mascotService.ensureSession(1, projectId, null).sessionId)!;
     assert.match(projectPrompt, /tutoies/);
     assert.match(projectPrompt, /kanban_run_card/);
+    assert.match(projectPrompt, /kanban_create_card/);
     assert.doesNotMatch(projectPrompt, /Carte en cours/);
 
     const cardPrompt = mascotService.buildSystemPrompt(mascotService.ensureSession(1, projectId, card.id).sessionId)!;

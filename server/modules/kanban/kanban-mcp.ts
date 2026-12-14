@@ -98,12 +98,21 @@ const tools: ToolDefinition[] = [
   },
   {
     name: 'kanban_run_card',
-    description: 'Launch (or resume) the dedicated agent of a card, in the card\'s own conversation: resumes the development or reruns the tests, with the comments not yet delivered. Ask the user to confirm before calling it. Fails if the agent is already working on the card.',
-    inputSchema: { type: 'object', properties: { card: CARD_REF_SCHEMA }, required: ['card'] },
+    description: 'Launch or resume the dedicated agent of a card, in the card\'s own conversation (for example "resume the development" or "rerun the tests and fix failures"). Pending user comments on the card are delivered with it. Returns once the agent has started: the card becomes `running`. Refuses if an agent is already working on the card, unless `restart` is true. Only cards of this project are accepted. Ask the user to confirm before calling it.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        card: CARD_REF_SCHEMA,
+        prompt: { type: 'string', description: 'Optional instruction for the agent, sent instead of the default follow-up (e.g. "rerun the tests and fix what fails").' },
+        newSession: { type: 'boolean', description: 'Start a fresh conversation instead of resuming the card\'s existing one. Default false.' },
+        restart: { type: 'boolean', description: 'Only set when the user explicitly asks: stop the agent currently working on the card, then relaunch it. Default false.' },
+      },
+      required: ['card'],
+    },
   },
   {
     name: 'kanban_stop_card',
-    description: 'Stop the agent currently working on a card. Ask the user to confirm before calling it.',
+    description: 'Stop the agent currently working on a card; the card goes back to idle and keeps its conversation. Does nothing if no agent is working on it. Only cards of this project are accepted. Ask the user to confirm before calling it.',
     inputSchema: { type: 'object', properties: { card: CARD_REF_SCHEMA }, required: ['card'] },
   },
 ];

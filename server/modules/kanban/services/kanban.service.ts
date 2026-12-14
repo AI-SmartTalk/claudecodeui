@@ -510,7 +510,7 @@ export const kanbanService = {
     return kanbanService.getCard(cardId);
   },
 
-  async startRun(cardId: string, input: { userId: number | null; newSession: boolean }): Promise<KanbanCardDto> {
+  async startRun(cardId: string, input: { userId: number | null; newSession?: boolean; prompt?: string }): Promise<KanbanCardDto> {
     requireCard(cardId);
     await requireRunner().startRun(cardId, input);
     return buildCardDto(requireCard(cardId));

@@ -230,9 +230,24 @@ export const kanbanMcpService = {
       }
       case 'kanban_run_card': {
         const card = findCard(projectId, input.card);
-        // The card's own agent (its dedicated conversation) takes over; this call returns once it is launched.
-        return kanbanService.startRun(card.id, { userId: null, newSession: false })
-          .then((started) => ({ id: started.id, title: started.title, column: started.column, agentStatus: started.agentStatus }));
+        const prompt = readText(input.prompt)?.trim();
+        const newSession = input.newSession === true;
+        const restart = input.restart === true;
+        const launch = async () => {
+          // A run in progress is refused unless the caller explicitly asked to replace it.
+          if (card.agent_status === 'running') {
+            if (!restart) {
+              throw new AppError(
+                'The agent is already working on this card. Call kanban_stop_card first, or pass restart: true to stop it and relaunch.',
+                { code: 'KANBAN_CARD_BUSY', statusCode: 409 },
+              );
+            }
+            await kanbanService.stopRun(card.id);
+          }
+          const started = await kanbanService.startRun(card.id, { userId: null, newSession, ...(prompt ? { prompt } : {}) });
+          return { id: started.id, title: started.title, column: started.column, agentStatus: started.agentStatus };
+        };
+        return launch();
       }
       case 'kanban_stop_card': {
         const card = findCard(projectId, input.card);

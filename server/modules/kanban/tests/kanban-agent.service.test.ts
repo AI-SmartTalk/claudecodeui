@@ -93,6 +93,8 @@ test('a run moves the card to review with the agent reply and the default model'
     assert.equal(turns[0].input.options.permissionMode, 'bypassPermissions');
     assert.match(turns[0].input.content, /Ajouter le mode sombre/);
     assert.match(turns[0].input.content, /Sur la page réglages/);
+    // The agent is told it can link project audio/video files so chat plays them inline.
+    assert.match(turns[0].input.content, /lien markdown vers le fichier/);
 
     turns[0].resolve({ started: true, error: null });
     await flush();
@@ -122,6 +124,7 @@ test('a comment relaunches the agent in the same conversation, with the chosen m
     assert.equal(turns[1].input.sessionId, 'session-1');
     assert.equal(turns[1].input.options.model, 'sonnet');
     assert.match(turns[1].input.content, /Le bouton est encore gris/);
+    assert.match(turns[1].input.content, /lien markdown vers le fichier/);
     assert.equal(kanbanService.getCard(card.id).agentStatus, 'running');
   });
 });

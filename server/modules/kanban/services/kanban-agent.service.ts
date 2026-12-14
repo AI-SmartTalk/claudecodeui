@@ -268,6 +268,13 @@ function buildBriefPrompt(
       'Si rien ne peut se voir (refactor, back-end), joins plutôt la sortie des tests ou de la commande qui prouve que ça marche.',
     ].join('\n'),
   );
+  sections.push(
+    [
+      '## Fichiers à écouter ou à voir',
+      '',
+      MEDIA_LINK_HINT,
+    ].join('\n'),
+  );
   if (context.autopilot) {
     sections.push(
       [
@@ -282,10 +289,15 @@ function buildBriefPrompt(
   return sections.join('\n\n');
 }
 
+// Tells the agent that chat renders project audio/video/image files inline, so
+// it links them instead of copying them anywhere (the user listens from the iPhone app).
+const MEDIA_LINK_HINT =
+  'Le chat sait lire les fichiers du projet : si ton travail produit ou modifie un son, une musique, une vidéo ou une image que je dois écouter ou voir, ne les copie nulle part et ne les décris pas seulement. Mets dans ta réponse finale un lien markdown vers le fichier, avec son chemin relatif à la racine du projet (ex. `[Nouvelle musique](assets/music/theme.mp3)` ; `![capture](docs/shot.png)` pour une image). Le lien s\'affiche comme un lecteur audio/vidéo intégré (mp3, wav, m4a, ogg, flac, mp4, webm, mov…), y compris depuis l\'iPhone.';
+
 /** A follow-up turn on a card's existing conversation, carrying the new comments. */
 function buildFollowUpPrompt(card: KanbanCardRow, comments: KanbanCommentRow[]): string {
   if (comments.length === 0) {
-    return `Reprends le travail sur la carte « ${card.title} » là où tu t'étais arrêté. Termine par un court résumé et les étapes pour tester, et joins tes captures avec \`kanban_comment\` (\`card\` = « ${card.id} », \`files\`) si le résultat se voit.`;
+    return `Reprends le travail sur la carte « ${card.title} » là où tu t'étais arrêté. Termine par un court résumé et les étapes pour tester, et joins tes captures avec \`kanban_comment\` (\`card\` = « ${card.id} », \`files\`) si le résultat se voit. ${MEDIA_LINK_HINT}`;
   }
   return [
     `Nouveaux commentaires sur la carte « ${card.title} » :`,
@@ -294,6 +306,7 @@ function buildFollowUpPrompt(card: KanbanCardRow, comments: KanbanCommentRow[]):
     '',
     'Prends-les en compte, puis termine par un court résumé et les étapes pour tester.',
     `Si le résultat se voit, joins de nouvelles captures avec \`kanban_comment\` (\`card\` = « ${card.id} », \`files\`).`,
+    MEDIA_LINK_HINT,
   ].join('\n');
 }
 

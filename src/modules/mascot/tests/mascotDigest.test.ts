@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 
 import { test } from 'vitest';
 
-import { buildMascotDigest, deriveMascotMood, isDigestEmpty } from '@/modules/mascot/utils/mascotDigest';
+import { buildMascotDigest, deriveCardMascot, deriveMascotMood, isDigestEmpty } from '@/modules/mascot/utils/mascotDigest';
 import type { KanbanBoardSettings, KanbanCard } from '@/shared/types';
 
 const settings: KanbanBoardSettings = { autopilot: false, pausedUntil: null, pauseReason: null };
@@ -43,4 +43,11 @@ test('the mood follows the agents: worried beats working, which beats success', 
   assert.equal(deriveMascotMood([card({})], settings, true), 'success');
   assert.equal(deriveMascotMood([card({})], settings, false), 'sleepy');
   assert.equal(deriveMascotMood([card({})], { ...settings, pausedUntil: '2026-01-01T00:00:00Z' }, false), 'worried');
+});
+
+test('the card mascot is worried when blocked, working when running and happy when waiting for a test', () => {
+  assert.deepEqual(deriveCardMascot({ agentStatus: 'running', column: 'in_progress' }), { mood: 'working', state: 'running' });
+  assert.deepEqual(deriveCardMascot({ agentStatus: 'blocked', column: 'in_progress' }), { mood: 'worried', state: 'blocked' });
+  assert.deepEqual(deriveCardMascot({ agentStatus: 'idle', column: 'review' }), { mood: 'success', state: 'review' });
+  assert.deepEqual(deriveCardMascot({ agentStatus: 'idle', column: 'todo' }), { mood: 'sleepy', state: 'todo' });
 });

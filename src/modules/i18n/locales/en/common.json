@@ -627,6 +627,30 @@
         "progress": "Where does the board stand?",
         "next": "What should the agent do next?"
       }
+    },
+    "card": {
+      "bubble": {
+        "running": "I'm on it, the agent is working on this card.",
+        "queued": "The agent is queued, it starts soon.",
+        "blocked": "I'm worried: the agent was interrupted, it will resume as soon as it can.",
+        "failed": "Ouch, the last run failed: {{error}}",
+        "review": "All done! Just needs testing now.",
+        "done": "Card done, well played!",
+        "todo": "Nothing started on this card yet."
+      },
+      "open": "Talk to the mascot about this card",
+      "confirmRelaunch": "Relaunch the agent on this card?\n\n“{{instruction}}”",
+      "instructions": {
+        "resume": "Resume the development of this card.",
+        "tests": "Run the tests again for this card."
+      },
+      "actions": {
+        "status": "Where are we?",
+        "statusPrompt": "Where does this card stand?",
+        "resume": "Resume the dev",
+        "tests": "Run the tests again",
+        "stop": "Stop the agent"
+      }
     }
   }
 }

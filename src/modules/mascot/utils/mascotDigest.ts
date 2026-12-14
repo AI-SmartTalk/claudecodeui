@@ -51,3 +51,20 @@ export function deriveMascotMood(
   const hasQueued = cards.some((card) => card.agentStatus === 'queued');
   return hasQueued || cards.some((card) => card.column === 'review') ? 'idle' : 'sleepy';
 }
+
+/** What a card's agent is up to, as the mascot's bubble on the card describes it. */
+export type CardMascotState = 'running' | 'queued' | 'blocked' | 'failed' | 'review' | 'done' | 'todo';
+
+/** The mood and state of the mascot shown on one card, from the card's agent status and column. */
+export function deriveCardMascot(card: Pick<KanbanCard, 'agentStatus' | 'column'>): { mood: MascotMood; state: CardMascotState } {
+  switch (card.agentStatus) {
+    case 'running': return { mood: 'working', state: 'running' };
+    case 'queued': return { mood: 'idle', state: 'queued' };
+    case 'blocked': return { mood: 'worried', state: 'blocked' };
+    case 'failed': return { mood: 'worried', state: 'failed' };
+    default: break;
+  }
+  if (card.column === 'review') return { mood: 'success', state: 'review' };
+  if (card.column === 'done') return { mood: 'success', state: 'done' };
+  return { mood: 'sleepy', state: 'todo' };
+}

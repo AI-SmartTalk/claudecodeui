@@ -1944,6 +1944,15 @@ export type KanbanCardDetails = KanbanCard & { comments: KanbanComment[] };
 /** The mascot's moods: shared by the blob component, the dock that derives it from the board, and the chat panel that sets it while streaming. */
 export type MascotMood = 'idle' | 'talking' | 'working' | 'worried' | 'success' | 'sleepy';
 
+/** A quick-action chip above the mascot's conversation: `prompt` drops text in the composer, `onRun` runs a card action directly. */
+export type MascotQuickAction = {
+  key: string;
+  label: string;
+  disabled?: boolean;
+  prompt?: string;
+  onRun?: () => void;
+};
+
 /** What happened on a project's board since the user's last visit, computed client-side from the cards; feeds the mascot's greeting bubble. */
 export type MascotDigest = {
   /** ISO time of the last visit; null on a first visit. */

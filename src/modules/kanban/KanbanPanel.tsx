@@ -368,6 +368,7 @@ export function KanbanPanel({ selectedProject, isVisible, board, onAskMascot, on
       {dialogTarget && (
         <KanbanCardDialog
           projectId={projectId}
+          project={selectedProject}
           cardId={'cardId' in dialogTarget ? dialogTarget.cardId : null}
           initialColumn={'newInColumn' in dialogTarget ? dialogTarget.newInColumn : 'todo'}
           onClose={() => { setDialogTarget(null); void refresh(); }}

@@ -503,6 +503,30 @@
         "progress": "Où en est le tableau ?",
         "next": "Que doit faire l'agent ensuite ?"
       }
+    },
+    "card": {
+      "bubble": {
+        "running": "Je suis dessus, l'agent travaille sur cette carte.",
+        "queued": "L'agent est en file d'attente, ça démarre bientôt.",
+        "blocked": "Je suis inquiète : l'agent est interrompu, il reprendra dès qu'il pourra.",
+        "failed": "Aïe, la dernière exécution a échoué : {{error}}",
+        "review": "C'est fini ! Il ne reste plus qu'à tester.",
+        "done": "Carte terminée, bravo !",
+        "todo": "Rien n'est encore lancé sur cette carte."
+      },
+      "open": "Parler à la mascotte de cette carte",
+      "confirmRelaunch": "Relancer l'agent sur cette carte ?\n\n« {{instruction}} »",
+      "instructions": {
+        "resume": "Reprends le développement de cette carte.",
+        "tests": "Relance les tests de cette carte."
+      },
+      "actions": {
+        "status": "Où ça en est ?",
+        "statusPrompt": "Où en est cette carte ?",
+        "resume": "Reprends le dev",
+        "tests": "Relance les tests",
+        "stop": "Arrête l'agent"
+      }
     }
   }
 }

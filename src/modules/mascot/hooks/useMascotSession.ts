@@ -5,8 +5,8 @@ import type { ProjectSession } from '@/shared/types';
 
 type SessionResponse = { data: { sessionId: string; provider: string } };
 
-/** Finds or creates the project's mascot conversation; `session` is null until it is known, `error` set if the server refuses. */
-export function useMascotSession(projectId: string) {
+/** Finds or creates the mascot conversation of the project, or of one of its cards when `cardId` is given; `session` is null until it is known, `error` set if the server refuses. */
+export function useMascotSession(projectId: string, cardId: string | null = null) {
   // The mascot conversation of the project, in the shape the chat expects; null while it is being resolved.
   const [session, setSession] = useState<ProjectSession | null>(null);
   // Why the conversation could not be opened, shown instead of the chat.
@@ -18,7 +18,7 @@ export function useMascotSession(projectId: string) {
     setError(null);
     void (async () => {
       try {
-        const body = await readApiJson<SessionResponse>(await api.mascot.session(projectId));
+        const body = await readApiJson<SessionResponse>(await api.mascot.session(projectId, cardId));
         if (cancelled) return;
         setSession({
           id: body.data.sessionId,
@@ -35,7 +35,7 @@ export function useMascotSession(projectId: string) {
     return () => {
       cancelled = true;
     };
-  }, [projectId]);
+  }, [projectId, cardId]);
 
   return { session, error };
 }

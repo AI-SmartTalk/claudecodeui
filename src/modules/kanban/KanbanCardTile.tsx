@@ -15,6 +15,7 @@ import {
   PauseCircle,
 } from 'lucide-react';
 
+import { Mascot } from '@/modules/mascot';
 import { ActionMenu } from '@/shared/ui';
 import { KANBAN_COLUMN_LABELS, KANBAN_COLUMN_ORDER } from '@/shared/constants';
 import type { KanbanCard, KanbanCardMergeSummary, KanbanColumnKey, KanbanMergeState } from '@/shared/types';
@@ -193,7 +194,7 @@ export default function KanbanCardTile({ card, mergeState, onOpen, onMove }: Kan
       <div className="mt-2.5 flex items-center gap-2.5 text-[11px] text-muted-foreground">
         {card.agentStatus === 'running' && (
           <span className="inline-flex items-center gap-1 font-medium text-primary">
-            <Loader2 className="h-3 w-3 animate-spin" /> {t('kanban.status.running', { defaultValue: 'Agent working' })}
+            <Mascot mood="working" size={22} className="-my-1" /> {t('kanban.status.running', { defaultValue: 'Agent working' })}
           </span>
         )}
         {card.agentStatus === 'queued' && (

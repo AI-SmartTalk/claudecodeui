@@ -28,9 +28,11 @@ import type {
   KanbanColumnKey,
   KanbanComment,
   LLMProvider,
+  Project,
 } from '@/shared/types';
 import { formatRelativeTime } from '@/shared/utils';
 import { ProjectMarkdown } from '@/modules/chat';
+import { MascotCardBlock } from '@/modules/mascot';
 import KanbanAgentActivity from '@/modules/kanban/KanbanAgentActivity';
 import KanbanMergePanel from '@/modules/kanban/KanbanMergePanel';
 import KanbanModelSelect from '@/modules/kanban/KanbanModelSelect';
@@ -49,6 +51,8 @@ const fieldClass = 'h-9 w-full rounded-md border border-input bg-background px-2
 
 type KanbanCardDialogProps = {
   projectId: string;
+  /** The project, which the mascot's conversation on the card needs. */
+  project: Project;
   /** The card to show; null opens the dialog in "new card" mode. */
   cardId: string | null;
   /** Column a new card is created in. */
@@ -230,6 +234,7 @@ function CommentEntry({ comment, projectId }: { comment: KanbanComment; projectI
  */
 export default function KanbanCardDialog({
   projectId,
+  project,
   cardId,
   initialColumn,
   onClose,
@@ -382,6 +387,13 @@ export default function KanbanCardDialog({
     await loadCard();
   });
 
+  // The mascot relaunches the agent the way a comment does; the poll then shows the card running again.
+  const handleMascotRelaunch = (instruction: string) => runAction('mascot-run', async () => {
+    if (!cardId) return;
+    await readApiJson(await api.kanban.addComment(cardId, { body: instruction, relaunch: true }));
+    await loadCard();
+  });
+
   const handleDelete = () => runAction('delete', async () => {
     if (!cardId) return;
     if (!window.confirm(t('kanban.confirmDelete', { defaultValue: 'Delete this card and its comments? Its conversations are kept.' }))) {
@@ -488,6 +500,16 @@ export default function KanbanCardDialog({
           </Button>
         </div>
       </div>
+
+      {!isNew && card && (
+        <MascotCardBlock
+          project={project}
+          card={card}
+          onRelaunch={handleMascotRelaunch}
+          onStop={handleStop}
+          onFileOpen={() => {}}
+        />
+      )}
 
       {!isNew && card && (
         <div className="space-y-1.5">

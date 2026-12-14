@@ -169,3 +169,6 @@ export function useKanbanBoard(projectId: string | null, isVisible: boolean) {
     closeRelease,
   };
 }
+
+/** The board as `useKanbanBoard` returns it; the workspace loads it once and hands it to the board view and the mascot. */
+export type KanbanBoardState = ReturnType<typeof useKanbanBoard>;

@@ -1939,6 +1939,29 @@ export type KanbanCardDetails = KanbanCard & { comments: KanbanComment[] };
 
 // ---------------------------
 
+//----------------- MASCOT ------------
+
+/** The mascot's moods: shared by the blob component, the dock that derives it from the board, and the chat panel that sets it while streaming. */
+export type MascotMood = 'idle' | 'talking' | 'working' | 'worried' | 'success' | 'sleepy';
+
+/** What happened on a project's board since the user's last visit, computed client-side from the cards; feeds the mascot's greeting bubble. */
+export type MascotDigest = {
+  /** ISO time of the last visit; null on a first visit. */
+  since: string | null;
+  /** Cards the agent finished (now in review or done) since then. */
+  finished: KanbanCard[];
+  /** Cards the agent is working on right now. */
+  running: KanbanCard[];
+  /** Cards whose agent is blocked or failed. */
+  needsAttention: KanbanCard[];
+  /** Cards waiting for the user to test them. */
+  toTest: KanbanCard[];
+  /** Cards created since then. */
+  created: KanbanCard[];
+};
+
+// ---------------------------
+
 //----------------- ACCENT THEMES ------------
 
 /** One of the accent palette ids (see ACCENT_THEMES); the value stored in the `accentTheme` preference and written to `data-accent`. */

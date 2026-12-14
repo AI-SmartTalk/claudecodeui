@@ -7,19 +7,25 @@ import { Button } from '@/shared/ui';
 import { KANBAN_COLUMN_LABELS, KANBAN_COLUMN_ORDER } from '@/shared/constants';
 import type { KanbanCard, KanbanColumnKey, Project } from '@/shared/types';
 import { formatRelativeTime } from '@/shared/utils';
+import { useUiPreferences } from '@/shared/context/UiPreferencesContext';
+import { MascotGreeting, useMascotGreeting } from '@/modules/mascot';
 import KanbanAgentActivity from '@/modules/kanban/KanbanAgentActivity';
 import KanbanCardTile, { KANBAN_CARD_DRAG_TYPE } from '@/modules/kanban/KanbanCardTile';
 import KanbanCardDialog from '@/modules/kanban/modals/KanbanCardDialog';
 import KanbanConnectorDialog from '@/modules/kanban/modals/KanbanConnectorDialog';
 import KanbanPlanDialog from '@/modules/kanban/modals/KanbanPlanDialog';
 import KanbanReleasesDialog from '@/modules/kanban/modals/KanbanReleasesDialog';
-import { useKanbanBoard } from '@/modules/kanban/hooks/useKanbanBoard';
+import type { KanbanBoardState } from '@/modules/kanban/hooks/useKanbanBoard';
 import { useKanbanConnector } from '@/modules/kanban/hooks/useKanbanConnector';
 import { useKanbanPlans } from '@/modules/kanban/hooks/useKanbanPlans';
 
 type KanbanPanelProps = {
   selectedProject: Project;
   isVisible: boolean;
+  /** The project's board, loaded by the workspace so the mascot's mood follows the same data. */
+  board: KanbanBoardState;
+  /** Opens the mascot's conversation, optionally with a question already typed. */
+  onAskMascot: (prompt?: string) => void;
   /** Opens a linked conversation in the chat tab. */
   onOpenSession: (sessionId: string) => void;
 };
@@ -51,7 +57,7 @@ const EMPTY_HINTS: Record<KanbanColumnKey, string> = {
  * where the project's external tracker is linked. The board polls while
  * visible because agents (and the tracker sync) move cards on their own.
  */
-export function KanbanPanel({ selectedProject, isVisible, onOpenSession }: KanbanPanelProps) {
+export function KanbanPanel({ selectedProject, isVisible, board, onAskMascot, onOpenSession }: KanbanPanelProps) {
   const { t, i18n } = useTranslation();
   const projectId = selectedProject.projectId;
   const {
@@ -67,7 +73,9 @@ export function KanbanPanel({ selectedProject, isVisible, onOpenSession }: Kanba
     setAutopilot,
     resumeBoard,
     closeRelease,
-  } = useKanbanBoard(projectId, isVisible);
+  } = board;
+  const { showMascot } = useUiPreferences();
+  const { digest, dismiss: dismissGreeting } = useMascotGreeting(projectId, cards, isLoading, showMascot && isVisible);
   const { connector, isSyncing, syncMessage, setSyncMessage, refresh: refreshConnector, sync } = useKanbanConnector(projectId, () => void refresh());
   // The card dialog's target; null when no dialog is open.
   const [dialogTarget, setDialogTarget] = useState<DialogTarget>(null);
@@ -146,7 +154,7 @@ export function KanbanPanel({ selectedProject, isVisible, onOpenSession }: Kanba
     : t('kanban.connector.link', { defaultValue: 'Link a source' });
 
   return (
-    <div className="flex h-full flex-col">
+    <div className="relative flex h-full flex-col">
       <div className="flex flex-wrap items-center gap-2 border-b border-border/60 px-3 py-2">
         <div className="mr-auto min-w-0">
           <div className="text-sm font-semibold">{t('kanban.title', { defaultValue: 'Board' })}</div>
@@ -346,6 +354,15 @@ export function KanbanPanel({ selectedProject, isVisible, onOpenSession }: Kanba
             );
           })}
         </div>
+      )}
+
+      {digest && (
+        <MascotGreeting
+          digest={digest}
+          onOpenCard={(cardId) => { dismissGreeting(); setDialogTarget({ cardId }); }}
+          onTellMore={() => { dismissGreeting(); onAskMascot(t('mascot.greeting.tellMorePrompt', { defaultValue: 'Tell me what changed on the board since my last visit.' })); }}
+          onDismiss={dismissGreeting}
+        />
       )}
 
       {dialogTarget && (

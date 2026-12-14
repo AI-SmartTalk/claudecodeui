@@ -2,6 +2,7 @@ import { useTranslation } from 'react-i18next';
 
 import { ACCENT_THEMES } from '@/shared/constants';
 import { useTheme } from '@/shared/context/ThemeContext';
+import { useSetUiPreference, useUiPreferences } from '@/shared/context/UiPreferencesContext';
 import { DarkModeToggle } from '@/shared/ui';
 import { cn } from '@/shared/utils';
 import type { AccentTheme, CodeEditorSettingsState, ProjectSortOrder } from '@/shared/types';
@@ -33,6 +34,8 @@ export default function AppearanceSettingsTab({
 }: AppearanceSettingsTabProps) {
   const { t } = useTranslation('settings');
   const { accentTheme, setAccentTheme } = useTheme();
+  const { showMascot } = useUiPreferences();
+  const setUiPreference = useSetUiPreference();
   // 'default' is the unset choice; it is previewed with its own swatch but stored as null.
   const swatches: Array<AccentTheme | 'default'> = ['default', ...ACCENT_THEMES];
 
@@ -87,6 +90,21 @@ export default function AppearanceSettingsTab({
               })}
             </div>
           </div>
+        </SettingsCard>
+      </SettingsSection>
+
+      <SettingsSection title={t('appearanceSettings.mascot.label', { defaultValue: 'Show the mascot' })}>
+        <SettingsCard>
+          <SettingsRow
+            label={t('appearanceSettings.mascot.label', { defaultValue: 'Show the mascot' })}
+            description={t('appearanceSettings.mascot.description', { defaultValue: 'A floating companion that sums up the board and chats with you about the project.' })}
+          >
+            <SettingsToggle
+              checked={showMascot}
+              onChange={(value) => setUiPreference('showMascot', value)}
+              ariaLabel={t('appearanceSettings.mascot.label', { defaultValue: 'Show the mascot' })}
+            />
+          </SettingsRow>
         </SettingsCard>
       </SettingsSection>
 

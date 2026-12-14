@@ -214,6 +214,10 @@
         "rose": "Rose",
         "graphite": "Graphite"
       }
+    },
+    "mascot": {
+      "label": "Show the mascot",
+      "description": "A floating companion that sums up the board and chats with you about the project."
     }
   },
   "mcpForm": {

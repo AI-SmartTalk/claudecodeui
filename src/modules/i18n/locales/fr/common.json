@@ -471,5 +471,38 @@
       "conflicts": "Conflits sur {{files}} : l'agent s'en occupe.",
       "pushFailed": "Push échoué :"
     }
+  },
+  "mascot": {
+    "dock": {
+      "open": "Parler à la mascotte"
+    },
+    "greeting": {
+      "title": "Résumé de la mascotte",
+      "since": "Re-bonjour ! Dernière visite {{time}}.",
+      "first": "Salut ! Voici où en est le tableau.",
+      "quiet": "Rien de neuf : le tableau est calme.",
+      "finished_one": "{{count}} terminée par l'agent",
+      "finished_other": "{{count}} terminées par l'agent",
+      "attention_one": "{{count}} demande ton intervention",
+      "attention_other": "{{count}} demandent ton intervention",
+      "running_one": "{{count}} en cours",
+      "running_other": "{{count}} en cours",
+      "toTest_one": "{{count}} à tester",
+      "toTest_other": "{{count}} à tester",
+      "created_one": "{{count}} nouvelle",
+      "created_other": "{{count}} nouvelles",
+      "ok": "OK",
+      "tellMore": "Raconte-moi",
+      "tellMorePrompt": "Raconte-moi ce qui a changé sur le tableau depuis ma dernière visite."
+    },
+    "chat": {
+      "title": "Discuter avec la mascotte",
+      "close": "Fermer",
+      "suggestions": {
+        "toTest": "Qu'est-ce qui est à tester ?",
+        "progress": "Où en est le tableau ?",
+        "next": "Que doit faire l'agent ensuite ?"
+      }
+    }
   }
 }

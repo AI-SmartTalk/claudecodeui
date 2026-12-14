@@ -4,7 +4,8 @@ import { ChatInterface } from '@/modules/chat';
 import { FileTree } from '@/modules/file-tree';
 import { StandaloneShell } from '@/modules/standalone-shell';
 import { DockerPanel } from '@/modules/docker';
-import { KanbanPanel } from '@/modules/kanban';
+import { KanbanPanel, useKanbanBoard } from '@/modules/kanban';
+import { MascotChatPanel, MascotDock, useMascotBoardMood } from '@/modules/mascot';
 import { GitPanel } from '@/modules/git-panel';
 import { PluginTabContent } from '@/modules/plugins';
 import { BrowserUsePanel, useBrowserUseEnabled } from '@/modules/browser-use';
@@ -59,7 +60,7 @@ function WorkspaceMain({
   onProjectsRefresh,
 }: WorkspaceMainProps) {
   const preferences = useUiPreferences();
-  const { showRawParameters, showThinking, sendByCtrlEnter } = preferences;
+  const { showRawParameters, showThinking, sendByCtrlEnter, showMascot } = preferences;
 
   const { tasksEnabled, isTaskMasterInstalled } = useTasksSettings();
   const browserUseEnabled = useBrowserUseEnabled();
@@ -68,6 +69,17 @@ function WorkspaceMain({
   // The folder an in-chat `path/` reference asked to reveal. Held as an object
   // so that re-clicking the same folder is a new request the tree acts on.
   const [revealDirectory, setRevealDirectory] = useState<DirectoryRevealRequest | null>(null);
+
+  // Whether the mascot's conversation drawer is open, and the question the greeting put in its composer.
+  const [mascotChat, setMascotChat] = useState<{ isOpen: boolean; prompt: string | null }>({ isOpen: false, prompt: null });
+  const openMascotChat = useCallback((prompt?: string) => {
+    setMascotChat({ isOpen: true, prompt: prompt ?? null });
+  }, []);
+  const closeMascotChat = useCallback(() => setMascotChat({ isOpen: false, prompt: null }), []);
+
+  // One board for the Kanban tab and the mascot's mood; it polls while either needs it.
+  const kanbanBoard = useKanbanBoard(selectedProject?.projectId ?? null, activeTab === 'kanban' || showMascot);
+  const mascotMood = useMascotBoardMood(kanbanBoard.cards, kanbanBoard.settings);
 
   const shouldShowTasksTab = Boolean(tasksEnabled && isTaskMasterInstalled);
   const shouldShowBrowserTab = browserUseEnabled;
@@ -145,7 +157,7 @@ function WorkspaceMain({
   }
 
   return (
-    <div className="flex h-full flex-col">
+    <div className="relative flex h-full flex-col">
       <WorkspaceHeader
         activeTab={activeTab}
         setActiveTab={setActiveTab}
@@ -227,6 +239,8 @@ function WorkspaceMain({
               <KanbanPanel
                 selectedProject={selectedProject}
                 isVisible={activeTab === 'kanban'}
+                board={kanbanBoard}
+                onAskMascot={openMascotChat}
                 onOpenSession={openKanbanSession}
               />
             </div>
@@ -263,6 +277,16 @@ function WorkspaceMain({
           fillSpace={activeTab === 'files'}
         />
       </div>
+
+      {showMascot && !mascotChat.isOpen && <MascotDock mood={mascotMood} onOpen={() => openMascotChat()} />}
+      {showMascot && mascotChat.isOpen && (
+        <MascotChatPanel
+          project={selectedProject}
+          initialPrompt={mascotChat.prompt}
+          onClose={closeMascotChat}
+          onFileOpen={handleFileOpen}
+        />
+      )}
     </div>
   );
 }

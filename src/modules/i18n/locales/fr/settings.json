@@ -188,6 +188,10 @@
         "rose": "Rose",
         "graphite": "Graphite"
       }
+    },
+    "mascot": {
+      "label": "Afficher la mascotte",
+      "description": "Un compagnon flottant qui résume le tableau et discute du projet avec toi."
     }
   },
   "mcpForm": {

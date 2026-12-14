@@ -595,5 +595,38 @@
       "conflicts": "Conflicts on {{files}}: the agent is on it.",
       "pushFailed": "Push failed:"
     }
+  },
+  "mascot": {
+    "dock": {
+      "open": "Talk to the mascot"
+    },
+    "greeting": {
+      "title": "Summary from the mascot",
+      "since": "Welcome back! Last visit {{time}}.",
+      "first": "Hi! Here is where the board stands.",
+      "quiet": "Nothing new: the board is quiet.",
+      "finished_one": "{{count}} finished by the agent",
+      "finished_other": "{{count}} finished by the agent",
+      "attention_one": "{{count}} needs you to step in",
+      "attention_other": "{{count}} need you to step in",
+      "running_one": "{{count}} in progress",
+      "running_other": "{{count}} in progress",
+      "toTest_one": "{{count}} waiting for you to test",
+      "toTest_other": "{{count}} waiting for you to test",
+      "created_one": "{{count}} new",
+      "created_other": "{{count}} new",
+      "ok": "OK",
+      "tellMore": "Tell me more",
+      "tellMorePrompt": "Tell me what changed on the board since my last visit."
+    },
+    "chat": {
+      "title": "Chat with the mascot",
+      "close": "Close",
+      "suggestions": {
+        "toTest": "What is left to test?",
+        "progress": "Where does the board stand?",
+        "next": "What should the agent do next?"
+      }
+    }
   }
 }

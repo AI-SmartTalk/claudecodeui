@@ -107,6 +107,26 @@ export function useKanbanBoard(projectId: string | null, isVisible: boolean) {
     await refresh();
   }, [refresh]);
 
+  /** Moves several cards to one column at once (multi-select), optimistically, then re-reads the board. */
+  const moveCards = useCallback(async (cardIds: string[], column: KanbanColumnKey) => {
+    if (cardIds.length === 0) {
+      return;
+    }
+    const moved = new Set(cardIds);
+    setCards((current) => current.map((card) => (
+      moved.has(card.id) ? { ...card, column, position: Number.MAX_SAFE_INTEGER } : card
+    )));
+    // One request per card, in order, so the cards land in the column in the order they were listed.
+    for (const cardId of cardIds) {
+      try {
+        await readApiJson(await api.kanban.updateCard(cardId, { column }));
+      } catch (moveError) {
+        setError(moveError instanceof Error ? moveError.message : String(moveError));
+      }
+    }
+    await refresh();
+  }, [refresh]);
+
   /** Queues every card of a column for the agent, one after the other. */
   const queueColumn = useCallback(async (column: KanbanColumnKey): Promise<number> => {
     if (!projectId) {
@@ -163,6 +183,7 @@ export function useKanbanBoard(projectId: string | null, isVisible: boolean) {
     error,
     refresh,
     moveCard,
+    moveCards,
     queueColumn,
     setAutopilot,
     resumeBoard,

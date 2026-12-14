@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import {
   AlertTriangle,
   ArrowRight,
+  Check,
   Clock,
   FlaskConical,
   GitBranch,
@@ -99,13 +100,19 @@ type KanbanCardTileProps = {
   mergeState: KanbanCardMergeSummary | null;
   onOpen: () => void;
   onMove: (column: KanbanColumnKey) => void;
+  /** True while the board is in multi-select mode: a click toggles the card instead of opening it. */
+  selectionMode: boolean;
+  selected: boolean;
+  onToggleSelect: () => void;
 };
 
 /** Rendered by KanbanPanel for each card of a column. */
-export default function KanbanCardTile({ card, mergeState, onOpen, onMove }: KanbanCardTileProps) {
+export default function KanbanCardTile({ card, mergeState, onOpen, onMove, selectionMode, selected, onToggleSelect }: KanbanCardTileProps) {
   const { t, i18n } = useTranslation();
   const columnLabel = (key: KanbanColumnKey) => t(`kanban.columns.${key}`, { defaultValue: KANBAN_COLUMN_LABELS[key] });
   const priorityColor = card.external?.priority ? PRIORITY_COLORS[card.external.priority.toLowerCase()] : undefined;
+
+  const handleActivate = selectionMode ? onToggleSelect : onOpen;
 
   const handleDragStart = (event: DragEvent<HTMLDivElement>) => {
     event.dataTransfer.setData(KANBAN_CARD_DRAG_TYPE, card.id);
@@ -115,7 +122,7 @@ export default function KanbanCardTile({ card, mergeState, onOpen, onMove }: Kan
   const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) {
       event.preventDefault();
-      onOpen();
+      handleActivate();
     }
   };
 
@@ -123,14 +130,28 @@ export default function KanbanCardTile({ card, mergeState, onOpen, onMove }: Kan
     <div
       role="button"
       tabIndex={0}
-      draggable
+      aria-pressed={selectionMode ? selected : undefined}
+      draggable={!selectionMode}
       onDragStart={handleDragStart}
-      onClick={onOpen}
+      onClick={handleActivate}
       onKeyDown={handleKeyDown}
-      className="group relative cursor-pointer overflow-hidden rounded-lg border border-border/70 bg-card p-3 text-left shadow-sm transition-all hover:-translate-y-px hover:border-primary/40 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
+      className={`group relative cursor-pointer overflow-hidden rounded-lg border border-border/70 bg-card p-3 text-left shadow-sm transition-all hover:-translate-y-px hover:border-primary/40 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 ${
+        selected ? 'border-primary bg-primary/5 ring-2 ring-primary/60' : ''
+      }`}
     >
       <span aria-hidden className={`absolute inset-y-0 left-0 w-1 ${STATUS_ACCENTS[card.agentStatus]}`} />
 
+      {selectionMode ? (
+        <span
+          aria-hidden
+          data-testid="kanban-select-box"
+          className={`absolute right-2 top-2 flex h-5 w-5 items-center justify-center rounded-full border-2 ${
+            selected ? 'border-primary bg-primary text-primary-foreground' : 'border-muted-foreground/50 bg-background'
+          }`}
+        >
+          {selected && <Check className="h-3 w-3" strokeWidth={3} />}
+        </span>
+      ) : (
       <div
         className="absolute right-1.5 top-1.5 opacity-100 transition-opacity sm:opacity-0 sm:group-focus-within:opacity-100 sm:group-hover:opacity-100"
         onClick={(event) => event.stopPropagation()}
@@ -152,6 +173,7 @@ export default function KanbanCardTile({ card, mergeState, onOpen, onMove }: Kan
           }))}
         />
       </div>
+      )}
 
       {(card.external?.key || card.external?.type || priorityColor) && (
         <div className="mb-1.5 flex items-center gap-1.5 pr-7">

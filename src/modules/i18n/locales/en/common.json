@@ -460,6 +460,15 @@
       "starting": "Starting… the first steps will show up here."
     },
     "moveTo": "Move to",
+    "select": {
+      "start": "Select",
+      "cancel": "Cancel selection",
+      "done": "Cancel",
+      "count_one": "{{count}} selected",
+      "count_other": "{{count}} selected",
+      "column": "Select all",
+      "clearColumn": "Clear"
+    },
     "toTestSummary": "To test",
     "add": "Add",
     "summary": {

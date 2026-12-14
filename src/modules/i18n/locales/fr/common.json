@@ -336,6 +336,15 @@
       "starting": "Démarrage… ses premières étapes s'afficheront ici."
     },
     "moveTo": "Déplacer vers",
+    "select": {
+      "start": "Sélectionner",
+      "cancel": "Annuler la sélection",
+      "done": "Annuler",
+      "count_one": "{{count}} sélectionnée",
+      "count_other": "{{count}} sélectionnées",
+      "column": "Tout sélectionner",
+      "clearColumn": "Vider"
+    },
     "toTestSummary": "À tester",
     "add": "Ajouter",
     "summary": {

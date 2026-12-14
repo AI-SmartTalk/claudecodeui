@@ -1,9 +1,9 @@
 import { useCallback, useMemo, useState } from 'react';
 import type { DragEvent } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Bot, CheckCircle2, Loader2, PackageCheck, PauseCircle, Play, PlugZap, Plus, RefreshCw, Sparkles, X } from 'lucide-react';
+import { ArrowRight, Bot, CheckCircle2, CheckSquare, Loader2, PackageCheck, PauseCircle, Play, PlugZap, Plus, RefreshCw, Sparkles, X } from 'lucide-react';
 
-import { Button } from '@/shared/ui';
+import { ActionMenu, Button } from '@/shared/ui';
 import { KANBAN_COLUMN_LABELS, KANBAN_COLUMN_ORDER } from '@/shared/constants';
 import type { KanbanCard, KanbanColumnKey, Project } from '@/shared/types';
 import { formatRelativeTime } from '@/shared/utils';
@@ -69,6 +69,7 @@ export function KanbanPanel({ selectedProject, isVisible, board, onAskMascot, on
     error,
     refresh,
     moveCard,
+    moveCards,
     queueColumn,
     setAutopilot,
     resumeBoard,
@@ -88,6 +89,9 @@ export function KanbanPanel({ selectedProject, isVisible, board, onAskMascot, on
   const { plans, refresh: refreshPlans, dismiss: dismissPlan } = useKanbanPlans(projectId, isVisible);
   // The column a card is being dragged over, to highlight the drop target.
   const [dragOverColumn, setDragOverColumn] = useState<KanbanColumnKey | null>(null);
+  // Multi-select mode: cards are ticked instead of opened, then moved together.
+  const [selectionMode, setSelectionMode] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   // Feedback after queueing a column or syncing (counts, or why it failed).
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -118,6 +122,42 @@ export function KanbanPanel({ selectedProject, isVisible, board, onAskMascot, on
     if (card && card.column !== column) {
       void moveCard(cardId, column);
     }
+  };
+
+  const exitSelection = () => {
+    setSelectionMode(false);
+    setSelectedIds(new Set());
+  };
+
+  const toggleSelected = (cardId: string) => {
+    setSelectedIds((current) => {
+      const next = new Set(current);
+      if (!next.delete(cardId)) {
+        next.add(cardId);
+      }
+      return next;
+    });
+  };
+
+  /** Ticks every card of a column, or clears them when they are all ticked already. */
+  const toggleColumnSelected = (column: KanbanColumnKey) => {
+    const ids = (cardsByColumn.get(column) ?? []).map((card) => card.id);
+    setSelectedIds((current) => {
+      const next = new Set(current);
+      const allSelected = ids.length > 0 && ids.every((id) => next.has(id));
+      ids.forEach((id) => (allSelected ? next.delete(id) : next.add(id)));
+      return next;
+    });
+  };
+
+  const handleMoveSelected = async (column: KanbanColumnKey) => {
+    // Keep board order, so the cards keep their relative order in the target column.
+    const ids = cards
+      .filter((card) => selectedIds.has(card.id) && card.column !== column)
+      .sort((left, right) => left.position - right.position)
+      .map((card) => card.id);
+    exitSelection();
+    await moveCards(ids, column);
   };
 
   const handleQueueTodo = async () => {
@@ -218,6 +258,9 @@ export function KanbanPanel({ selectedProject, isVisible, board, onAskMascot, on
             <span className={`absolute top-0.5 h-3 w-3 rounded-full bg-white transition-all ${settings.autopilot ? 'left-3.5' : 'left-0.5'}`} />
           </span>
         </button>
+        <Button type="button" variant={selectionMode ? 'default' : 'outline'} size="sm" onClick={() => (selectionMode ? exitSelection() : setSelectionMode(true))} aria-pressed={selectionMode}>
+          <CheckSquare /> <span className="hidden sm:inline">{selectionMode ? t('kanban.select.cancel', { defaultValue: 'Cancel selection' }) : t('kanban.select.start', { defaultValue: 'Select' })}</span>
+        </Button>
         <Button type="button" size="sm" onClick={() => setDialogTarget({ newInColumn: 'todo' })}>
           <Plus /> <span className="hidden sm:inline">{t('kanban.newCard', { defaultValue: 'New card' })}</span>
         </Button>
@@ -304,6 +347,17 @@ export function KanbanPanel({ selectedProject, isVisible, board, onAskMascot, on
                   <span className={`h-2 w-2 rounded-full ${COLUMN_DOTS[column]}`} />
                   <span className="text-xs font-semibold uppercase tracking-wide">{columnLabel(column)}</span>
                   <span className="rounded-full bg-background px-1.5 text-[11px] font-medium text-muted-foreground">{columnCards.length}</span>
+                  {selectionMode && columnCards.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => toggleColumnSelected(column)}
+                      className="rounded px-1.5 py-0.5 text-[11px] font-medium text-primary hover:bg-primary/10"
+                    >
+                      {columnCards.every((card) => selectedIds.has(card.id))
+                        ? t('kanban.select.clearColumn', { defaultValue: 'Clear' })
+                        : t('kanban.select.column', { defaultValue: 'Select all' })}
+                    </button>
+                  )}
                   {column === 'todo' && settings.autopilot && (
                     <span className="inline-flex items-center gap-1 text-[11px] text-emerald-600 dark:text-emerald-400" title={t('kanban.autopilot.hint', { defaultValue: 'The agent works through "To do" on its own, one card per conversation, and moves each finished card to "Done".' })}>
                       <Bot className="h-3 w-3" />
@@ -335,6 +389,9 @@ export function KanbanPanel({ selectedProject, isVisible, board, onAskMascot, on
                       mergeState={mergeStates[card.id] ?? null}
                       onOpen={() => setDialogTarget({ cardId: card.id })}
                       onMove={(target) => void moveCard(card.id, target)}
+                      selectionMode={selectionMode}
+                      selected={selectedIds.has(card.id)}
+                      onToggleSelect={() => toggleSelected(card.id)}
                     />
                   ))}
                   {columnCards.length === 0 && (
@@ -353,6 +410,30 @@ export function KanbanPanel({ selectedProject, isVisible, board, onAskMascot, on
               </section>
             );
           })}
+        </div>
+      )}
+
+      {selectionMode && (
+        <div className="flex items-center gap-2 border-t border-border/60 bg-background px-3 py-2" data-testid="kanban-selection-bar">
+          <span className="mr-auto text-sm font-medium">
+            {t('kanban.select.count', { count: selectedIds.size, defaultValue: '{{count}} selected' })}
+          </span>
+          <ActionMenu
+            label={t('kanban.moveTo', { defaultValue: 'Move to' })}
+            icon={ArrowRight}
+            variant="default"
+            portal
+            disabled={selectedIds.size === 0}
+            items={KANBAN_COLUMN_ORDER.map((key) => ({
+              key,
+              label: columnLabel(key),
+              icon: ArrowRight,
+              onSelect: () => void handleMoveSelected(key),
+            }))}
+          />
+          <Button type="button" variant="outline" size="sm" onClick={exitSelection}>
+            {t('kanban.select.done', { defaultValue: 'Cancel' })}
+          </Button>
         </div>
       )}
 

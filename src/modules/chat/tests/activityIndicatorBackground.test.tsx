@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 
-import { render, screen } from '@testing-library/react';
+import { render as baseRender, screen } from '@testing-library/react';
 import React from 'react';
 import { test, vi } from 'vitest';
 
 import '@/modules/i18n';
+import { UiPreferencesProvider } from '@/shared/context/UiPreferencesContext';
 import ActivityIndicator from '@/modules/chat/composer/ActivityIndicator';
 import type { BackgroundTaskSummary, SessionActivity } from '@/shared/types';
 
@@ -15,6 +16,8 @@ import type { BackgroundTaskSummary, SessionActivity } from '@/shared/types';
  * in the purple of the workflow and agent cards — with no Stop, because
  * nothing is responding and the composer can send.
  */
+
+const render = (ui: React.ReactElement) => baseRender(<UiPreferencesProvider>{ui}</UiPreferencesProvider>);
 
 const task = (overrides: Partial<BackgroundTaskSummary> = {}): BackgroundTaskSummary => ({
   taskId: 'wxkj4kcvd',
@@ -84,4 +87,12 @@ test('a response in flight still shows the Stop button and the primary dot', () 
   assert.ok(screen.getByRole('button', { name: 'Stop' }));
   assert.ok(container.querySelector('.bg-primary'));
   assert.equal(container.querySelector('.bg-purple-500'), null);
+});
+
+test('the mascot works next to the label while a response is in flight', () => {
+  const { container } = render(
+    <ActivityIndicator activity={{ statusText: 'Thinking', canInterrupt: true, startedAt: Date.now() }} />,
+  );
+
+  assert.ok(container.querySelector('svg[viewBox="0 0 100 100"]'), 'the mascot is drawn in the conversation');
 });

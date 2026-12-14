@@ -3,6 +3,8 @@ import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 
 import { Shimmer } from '@/shared/ui';
+import { useUiPreferences } from '@/shared/context/UiPreferencesContext';
+import { Mascot } from '@/modules/mascot';
 import type { BackgroundTaskSummary, SessionActivity } from '@/shared/types';
 import { describeBackgroundTask, ownBackgroundTasks } from '@/modules/chat/utils/backgroundTasks';
 
@@ -47,6 +49,7 @@ function describeBackgroundTasks(allTasks: BackgroundTaskSummary[], t: TFunction
  */
 export default function ActivityIndicator({ activity, onAbort, isInputFocused = false }: ActivityIndicatorProps) {
   const { t } = useTranslation('chat');
+  const { showMascot } = useUiPreferences();
   const [renderedActivity, setRenderedActivity] = useState<SessionActivity | null>(activity);
   const [isExiting, setIsExiting] = useState(false);
   const startedAt = renderedActivity?.startedAt ?? null;
@@ -108,6 +111,10 @@ export default function ActivityIndicator({ activity, onAbort, isInputFocused = 
     >
       <div className="flex items-end justify-between gap-2">
         <div className={`${tabSurfaceClassName} min-w-0 max-w-full gap-2`}>
+          {showMascot && (
+            // The mascot works alongside the agent; it rests while only background tasks run.
+            <Mascot mood={isBackground ? 'idle' : 'working'} size={24} className="-my-1 shrink-0" />
+          )}
           <span
             className={`h-1.5 w-1.5 shrink-0 animate-pulse rounded-full ${
               isBackground ? 'bg-purple-500 dark:bg-purple-400' : 'bg-primary'

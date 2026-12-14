@@ -110,6 +110,9 @@ export function useSidebarController({
   const [isRecentConversationsLoading, setIsRecentConversationsLoading] = useState(false);
   const [isLoadingMoreRecentConversations, setIsLoadingMoreRecentConversations] = useState(false);
   const [recentConversationsError, setRecentConversationsError] = useState(false);
+  // Conversations launched from a Kanban card are hidden unless the user asks for them.
+  const [showKanbanSessions, setShowKanbanSessions] = useState(false);
+  const [kanbanSessionIds, setKanbanSessionIds] = useState<ReadonlySet<string>>(new Set());
   const [debouncedSearchQuery, setDebouncedSearchQuery] = useState('');
   const [optimisticStarByProjectId, setOptimisticStarByProjectId] = useState<Map<string, boolean>>(new Map());
   const [loadingMoreProjects, setLoadingMoreProjects] = useState<Set<string>>(new Set());
@@ -134,6 +137,30 @@ export function useSidebarController({
 
   useEffect(() => {
     setInitialSessionsLoaded(new Set());
+  }, [projects]);
+
+  // The project list refreshes whenever a session appears, so re-reading the
+  // linked ids then also catches conversations a card has just started.
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        const response = await api.kanban.linkedSessions();
+        if (!response.ok) {
+          return;
+        }
+        const payload = (await response.json()) as { data?: { sessionIds?: unknown } };
+        const ids = Array.isArray(payload.data?.sessionIds) ? payload.data.sessionIds.map(String) : [];
+        if (!cancelled) {
+          setKanbanSessionIds(new Set(ids));
+        }
+      } catch (error) {
+        console.error('[Sidebar] Failed to load Kanban-linked sessions:', error);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
   }, [projects]);
 
   useEffect(() => {
@@ -666,9 +693,35 @@ export function useSidebarController({
     });
   }, [optimisticStarByProjectId, projects]);
 
-  const sortedProjects = useMemo(
-    () => sortProjects(projectsWithResolvedStarState, projectSortOrder),
-    [projectSortOrder, projectsWithResolvedStarState],
+  const sortedProjects = useMemo(() => {
+    const sorted = sortProjects(projectsWithResolvedStarState, projectSortOrder);
+    if (showKanbanSessions || kanbanSessionIds.size === 0) {
+      return sorted;
+    }
+
+    return sorted.map((project) => {
+      const sessions = project.sessions ?? [];
+      const visibleSessions = sessions.filter((session) => !kanbanSessionIds.has(String(session.id)));
+      if (visibleSessions.length === sessions.length) {
+        return project;
+      }
+
+      const hiddenCount = sessions.length - visibleSessions.length;
+      return {
+        ...project,
+        sessions: visibleSessions,
+        sessionMeta: project.sessionMeta
+          ? { ...project.sessionMeta, total: Math.max(0, Number(project.sessionMeta.total ?? 0) - hiddenCount) }
+          : project.sessionMeta,
+      };
+    });
+  }, [kanbanSessionIds, projectSortOrder, projectsWithResolvedStarState, showKanbanSessions]);
+
+  const visibleRecentConversations = useMemo(
+    () => (showKanbanSessions
+      ? recentConversations
+      : recentConversations.filter((conversation) => !kanbanSessionIds.has(conversation.sessionId))),
+    [kanbanSessionIds, recentConversations, showKanbanSessions],
   );
 
   const runningProjects = useMemo(() => {
@@ -1081,7 +1134,9 @@ export function useSidebarController({
     archivedSessions: filteredArchivedSessions,
     archivedSessionsCount: archivedProjects.length + archivedSessions.length,
     isArchivedSessionsLoading,
-    recentConversations,
+    recentConversations: visibleRecentConversations,
+    showKanbanSessions,
+    setShowKanbanSessions,
     recentConversationsTotal,
     recentConversationsHasMore,
     isRecentConversationsLoading,

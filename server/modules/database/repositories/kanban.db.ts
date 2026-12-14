@@ -323,6 +323,14 @@ export const kanbanDb = {
       .all(projectId) as KanbanCardSessionRow[];
   },
 
+  /** Ids of every conversation linked to a card, so the sidebar can hide them by default. */
+  listLinkedSessionIds(): string[] {
+    const rows = getConnection()
+      .prepare('SELECT DISTINCT session_id FROM kanban_card_sessions')
+      .all() as Array<{ session_id: string }>;
+    return rows.map((row) => row.session_id);
+  },
+
   /** The card a conversation belongs to, if any (to show the card from the chat). */
   findCardBySession(sessionId: string): KanbanCardRow | null {
     const row = getConnection()

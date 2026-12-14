@@ -301,6 +301,14 @@ router.get(
   }),
 );
 
+/** Ids of every conversation linked to a card. */
+router.get(
+  '/linked-sessions',
+  asyncHandler(async (_req: Request, res: Response) => {
+    res.json(createApiSuccessResponse({ sessionIds: kanbanService.listLinkedSessionIds() }));
+  }),
+);
+
 /** The card a conversation belongs to (null when it belongs to none). */
 router.get(
   '/sessions/:sessionId/card',

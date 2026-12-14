@@ -87,6 +87,8 @@ type SidebarContentProps = {
   isLoading: boolean;
   projects: Project[];
   runningSessionsCount: number;
+  showKanbanSessions: boolean;
+  onShowKanbanSessionsChange: (show: boolean) => void;
   archivedProjects: ArchivedProjectListItem[];
   archivedSessions: ArchivedSessionListItem[];
   archivedSessionsCount: number;
@@ -136,6 +138,8 @@ export default function SidebarContent({
   isLoading,
   projects,
   runningSessionsCount,
+  showKanbanSessions,
+  onShowKanbanSessionsChange,
   archivedProjects,
   archivedSessions,
   archivedSessionsCount,
@@ -195,6 +199,8 @@ export default function SidebarContent({
         isLoading={isLoading}
         projectsCount={projects.length}
         runningSessionsCount={runningSessionsCount}
+        showKanbanSessions={showKanbanSessions}
+        onShowKanbanSessionsChange={onShowKanbanSessionsChange}
         archivedSessionsCount={archivedSessionsCount}
         isArchivedSessionsLoading={isArchivedSessionsLoading}
         searchFilter={searchFilter}

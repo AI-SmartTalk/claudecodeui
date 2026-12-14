@@ -122,6 +122,8 @@
     "restartRequired": "Update installed — restart the server to apply"
   },
   "search": {
+    "showKanbanSessions": "Show Kanban conversations",
+    "showKanbanSessionsHint": "Conversations started from a Kanban card are hidden by default",
     "modeProjects": "Projects",
     "modeConversations": "Conversations",
     "modeMore": "More",

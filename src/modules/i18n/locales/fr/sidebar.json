@@ -121,6 +121,8 @@
     "restartRequired": "Mise à jour installée — redémarrez le serveur pour l'appliquer"
   },
   "search": {
+    "showKanbanSessions": "Afficher les conversations Kanban",
+    "showKanbanSessionsHint": "Les conversations lancées depuis une carte Kanban sont masquées par défaut",
     "modeProjects": "Projets",
     "modeConversations": "Conversations",
     "modeMore": "Plus",

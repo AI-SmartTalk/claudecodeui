@@ -95,6 +95,8 @@ function Sidebar({
     searchProgress,
     clearConversationResults,
     runningSessionsCount,
+    showKanbanSessions,
+    setShowKanbanSessions,
     deletingProjects,
     pendingDeletion,
     showVersionModal,
@@ -264,6 +266,8 @@ function Sidebar({
             isLoading={isLoading}
             projects={projects}
             runningSessionsCount={runningSessionsCount}
+            showKanbanSessions={showKanbanSessions}
+            onShowKanbanSessionsChange={setShowKanbanSessions}
             archivedProjects={archivedProjects}
             archivedSessions={archivedSessions}
             archivedSessionsCount={archivedSessionsCount}

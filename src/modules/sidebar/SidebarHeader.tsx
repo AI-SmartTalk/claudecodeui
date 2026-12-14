@@ -1,4 +1,4 @@
-import { FolderPlus, Plus, RefreshCw, Search, X, PanelLeftClose } from 'lucide-react';
+import { FolderPlus, KanbanSquare, Plus, RefreshCw, Search, X, PanelLeftClose } from 'lucide-react';
 import type { TFunction } from 'i18next';
 
 import { Button, Input } from '@/shared/ui';
@@ -17,6 +17,8 @@ type SidebarHeaderProps = {
   isLoading: boolean;
   projectsCount: number;
   runningSessionsCount: number;
+  showKanbanSessions: boolean;
+  onShowKanbanSessionsChange: (show: boolean) => void;
   archivedSessionsCount: number;
   isArchivedSessionsLoading: boolean;
   searchFilter: string;
@@ -57,6 +59,8 @@ export default function SidebarHeader({
   isLoading,
   projectsCount,
   runningSessionsCount,
+  showKanbanSessions,
+  onShowKanbanSessionsChange,
   archivedSessionsCount,
   isArchivedSessionsLoading,
   searchFilter,
@@ -78,6 +82,35 @@ export default function SidebarHeader({
       : searchMode === 'running'
         ? t('search.runningPlaceholder', 'Search running sessions...')
         : t('projects.searchPlaceholder');
+
+  const kanbanToggle = (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={showKanbanSessions}
+      onClick={() => onShowKanbanSessionsChange(!showKanbanSessions)}
+      title={t('search.showKanbanSessionsHint', 'Conversations started from a Kanban card are hidden by default')}
+      className={`flex w-full items-center gap-2 rounded-lg px-2 py-1 text-xs transition-colors ${
+        showKanbanSessions
+          ? 'bg-primary/10 text-primary'
+          : 'text-muted-foreground hover:bg-accent/60 hover:text-foreground'
+      }`}
+    >
+      <KanbanSquare className="h-3.5 w-3.5 flex-shrink-0" />
+      <span className="truncate">{t('search.showKanbanSessions', 'Show Kanban conversations')}</span>
+      <span
+        className={`ml-auto h-3.5 w-6 flex-shrink-0 rounded-full p-0.5 transition-colors ${
+          showKanbanSessions ? 'bg-primary' : 'bg-muted-foreground/30'
+        }`}
+      >
+        <span
+          className={`block h-2.5 w-2.5 rounded-full bg-background transition-transform ${
+            showKanbanSessions ? 'translate-x-2.5' : ''
+          }`}
+        />
+      </span>
+    </button>
+  );
 
   return (
     <div className="flex-shrink-0">
@@ -175,6 +208,7 @@ export default function SidebarHeader({
                 </kbd>
               )}
             </div>
+            {kanbanToggle}
           </div>
         )}
       </div>
@@ -245,6 +279,7 @@ export default function SidebarHeader({
                 </button>
               )}
             </div>
+            {kanbanToggle}
           </div>
         )}
       </div>

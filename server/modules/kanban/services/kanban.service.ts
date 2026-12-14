@@ -611,6 +611,11 @@ export const kanbanService = {
     return { ...result, card: buildCardDto(requireCard(cardId)) };
   },
 
+  /** Ids of the conversations linked to any card (the sidebar hides them unless asked). */
+  listLinkedSessionIds(): string[] {
+    return kanbanDb.listLinkedSessionIds();
+  },
+
   /** The card a conversation was opened from, so the chat can link back to it. */
   findCardBySession(sessionId: string): KanbanCardDto | null {
     const card = kanbanDb.findCardBySession(sessionId);

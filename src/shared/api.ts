@@ -310,6 +310,8 @@ export const api = {
     },
     merge: (cardId: string, body: { source?: string | null; target: string; push?: boolean }) =>
       post(`/api/kanban/cards/${encodeURIComponent(cardId)}/merge`, body),
+    // Ids of every conversation linked to a card (hidden from the sidebar by default).
+    linkedSessions: () => get('/api/kanban/linked-sessions'),
     cardForSession: (sessionId: string) =>
       get(`/api/kanban/sessions/${encodeURIComponent(sessionId)}/card`),
     // What the agent is doing on a card right now (live steps of its run).

@@ -39,7 +39,7 @@ export function MascotGreeting({ digest, onOpenCard, onTellMore, onDismiss }: Ma
     <div
       role="dialog"
       aria-label={t('mascot.greeting.title', { defaultValue: 'Summary from the mascot' })}
-      className="absolute bottom-28 right-4 z-30 w-[min(22rem,calc(100%-2rem))] rounded-2xl border border-primary/30 bg-card p-4 text-sm shadow-xl"
+      className="absolute bottom-28 right-4 z-30 w-[min(24rem,calc(100%-2rem))] rounded-2xl border border-primary/30 bg-card p-4 text-sm leading-relaxed text-card-foreground shadow-xl"
     >
       <p className="font-medium">
         {digest.since
@@ -50,23 +50,23 @@ export function MascotGreeting({ digest, onOpenCard, onTellMore, onDismiss }: Ma
       {isDigestEmpty(digest) ? (
         <p className="mt-2 text-muted-foreground">{t('mascot.greeting.quiet', { defaultValue: 'Nothing new: the board is quiet.' })}</p>
       ) : (
-        <ul className="mt-2 space-y-2">
+        <ul className="mt-3 max-h-[min(24rem,50vh)] space-y-3 overflow-y-auto pr-1">
           {sections.map((section) => (
             <li key={section.key}>
-              <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{section.label(section.cards.length)}</div>
-              <div className="mt-0.5 flex flex-col items-start">
+              <div className="text-sm font-semibold text-foreground">{section.label(section.cards.length)}</div>
+              <div className="mt-1 flex flex-col items-start gap-0.5 border-l-2 border-primary/30 pl-2">
                 {section.cards.slice(0, MAX_LINKED_CARDS).map((card) => (
                   <button
                     key={card.id}
                     type="button"
                     onClick={() => onOpenCard(card.id)}
-                    className="max-w-full truncate text-left text-primary hover:underline"
+                    className="line-clamp-2 max-w-full break-words text-left text-primary hover:underline"
                   >
                     {card.title}
                   </button>
                 ))}
                 {section.cards.length > MAX_LINKED_CARDS && (
-                  <span className="text-xs text-muted-foreground">+{section.cards.length - MAX_LINKED_CARDS}</span>
+                  <span className="text-sm text-muted-foreground">+{section.cards.length - MAX_LINKED_CARDS}</span>
                 )}
               </div>
             </li>

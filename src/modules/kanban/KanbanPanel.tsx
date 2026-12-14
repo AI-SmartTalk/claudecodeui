@@ -339,7 +339,7 @@ export function KanbanPanel({ selectedProject, isVisible, board, onAskMascot, on
                 }}
                 onDragLeave={() => setDragOverColumn((current) => (current === column ? null : current))}
                 onDrop={(event) => handleDrop(event, column)}
-                className={`flex w-[85vw] max-w-80 shrink-0 snap-center flex-col rounded-xl border transition-colors sm:w-72 ${
+                className={`flex w-[85vw] max-w-80 shrink-0 snap-center flex-col overflow-hidden rounded-xl border transition-colors sm:w-72 ${
                   isDropTarget ? 'border-primary/60 bg-primary/5' : 'border-border/50 bg-muted/30'
                 }`}
               >
@@ -381,7 +381,7 @@ export function KanbanPanel({ selectedProject, isVisible, board, onAskMascot, on
                     <Plus className="h-3.5 w-3.5" />
                   </button>
                 </header>
-                <div className="flex min-h-24 flex-1 flex-col gap-2 overflow-y-auto px-2 pb-2">
+                <div className="flex min-h-24 min-w-0 flex-1 flex-col gap-2 overflow-y-auto overflow-x-hidden px-2 pb-2">
                   {columnCards.map((card) => (
                     <KanbanCardTile
                       key={card.id}

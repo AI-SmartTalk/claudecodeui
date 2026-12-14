@@ -135,7 +135,7 @@ export default function KanbanCardTile({ card, mergeState, onOpen, onMove, selec
       onDragStart={handleDragStart}
       onClick={handleActivate}
       onKeyDown={handleKeyDown}
-      className={`group relative cursor-pointer overflow-hidden rounded-lg border border-border/70 bg-card p-3 text-left shadow-sm transition-all hover:-translate-y-px hover:border-primary/40 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 ${
+      className={`group relative min-w-0 max-w-full cursor-pointer overflow-hidden break-words rounded-lg [overflow-wrap:anywhere] border border-border/70 bg-card p-3 text-left shadow-sm transition-all hover:-translate-y-px hover:border-primary/40 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 ${
         selected ? 'border-primary bg-primary/5 ring-2 ring-primary/60' : ''
       }`}
     >
@@ -213,7 +213,7 @@ export default function KanbanCardTile({ card, mergeState, onOpen, onMove, selec
         </div>
       )}
 
-      <div className="mt-2.5 flex items-center gap-2.5 text-[11px] text-muted-foreground">
+      <div className="mt-2.5 flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] text-muted-foreground">
         {card.agentStatus === 'running' && (
           <span className="inline-flex items-center gap-1 font-medium text-primary">
             <Mascot mood="working" size={22} className="-my-1" /> {t('kanban.status.running', { defaultValue: 'Agent working' })}

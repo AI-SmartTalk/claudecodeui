@@ -331,6 +331,14 @@ router.get(
   }),
 );
 
+/** Cards with a working agent, across every project (the iOS Live Activities). */
+router.get(
+  '/running',
+  asyncHandler(async (_req: Request, res: Response) => {
+    res.json(createApiSuccessResponse(kanbanService.listRunningCards()));
+  }),
+);
+
 /** Ids of every conversation linked to a card. */
 router.get(
   '/linked-sessions',

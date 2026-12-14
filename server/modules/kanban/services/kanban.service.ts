@@ -616,6 +616,21 @@ export const kanbanService = {
     return kanbanDb.listLinkedSessionIds();
   },
 
+  /**
+   * Cards whose agent is working (or paused by a usage limit) across every project,
+   * with their project's name: the iOS app starts a Live Activity for each one.
+   */
+  listRunningCards(): Array<KanbanCardDto & { projectName: string }> {
+    const rows = [...kanbanDb.listCardsByAgentStatus('running'), ...kanbanDb.listCardsByAgentStatus('blocked')];
+    return rows.map((card) => {
+      const project = projectsDb.getProjectById(card.project_id);
+      const projectName = project?.custom_project_name?.trim()
+        || project?.project_path.split(/[\\/]/).filter(Boolean).pop()
+        || 'Projet';
+      return { ...buildCardDto(card), projectName };
+    });
+  },
+
   /** The card a conversation was opened from, so the chat can link back to it. */
   findCardBySession(sessionId: string): KanbanCardDto | null {
     const card = kanbanDb.findCardBySession(sessionId);

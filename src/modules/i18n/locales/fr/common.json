@@ -337,6 +337,7 @@
     },
     "moveTo": "Déplacer vers",
     "select": {
+      "finish": "OK",
       "start": "Sélectionner",
       "cancel": "Annuler la sélection",
       "done": "Annuler",

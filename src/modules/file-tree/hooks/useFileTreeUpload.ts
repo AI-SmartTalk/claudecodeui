@@ -4,7 +4,7 @@ import type { DragEvent } from 'react';
 import { IS_PLATFORM } from '@/shared/utils';
 import type { FileTreeUploadProgressState, Project } from '@/shared/types';
 import { api } from '@/shared/api';
-import { expireAuthSession, getStoredAuthToken, storeAuthToken } from '@/shared/authToken';
+import { expireAuthSession, expireAuthSessionIfCurrent, getStoredAuthToken, storeAuthToken } from '@/shared/authToken';
 import { MAX_FILE_UPLOAD_SIZE_BYTES, MAX_FILE_UPLOAD_SIZE_LABEL } from '@/shared/constants';
 
 type UseFileTreeUploadOptions = {
@@ -106,8 +106,10 @@ const uploadFormDataWithProgress = (
     xhr.open('POST', api.uploadFilesUrl(projectId));
 
     const token = getStoredAuthToken();
-    if (!IS_PLATFORM && token) {
-      xhr.setRequestHeader('Authorization', `Bearer ${token}`);
+    // Kept so a late auth error can only end the session this upload presented.
+    const sentToken = !IS_PLATFORM && token ? token : null;
+    if (sentToken) {
+      xhr.setRequestHeader('Authorization', `Bearer ${sentToken}`);
     }
 
     xhr.upload.onprogress = (event) => {
@@ -126,7 +128,11 @@ const uploadFormDataWithProgress = (
         storeAuthToken(refreshedToken);
       }
       if (xhr.getResponseHeader('X-Auth-Error')) {
-        expireAuthSession();
+        if (IS_PLATFORM) {
+          expireAuthSession();
+        } else {
+          expireAuthSessionIfCurrent(sentToken);
+        }
       }
 
       const payload = parseUploadResponse(xhr);

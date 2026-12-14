@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { ReactNode } from 'react';
 
@@ -114,6 +114,17 @@ export function AuthProvider({ children }: AuthProviderProps) {
   const [hasCompletedOnboarding, setHasCompletedOnboarding] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
+  // The boot-time auth check reads these through refs so it runs once per mount.
+  // Depending on them made every token refresh (X-Refreshed-Token, refresh
+  // timer) and every language change rerun it: isLoading flipped to true, the
+  // whole workspace unmounted behind AuthLoadingScreen and remounted, and each
+  // remount's burst of requests could bring back yet another token — a loop
+  // that ended in net::ERR_INSUFFICIENT_RESOURCES.
+  const tokenRef = useRef(token);
+  tokenRef.current = token;
+  const tRef = useRef(t);
+  tRef.current = t;
+
   const setSession = useCallback((nextUser: AuthUser, nextToken: string) => {
     setUser(nextUser);
     setToken(nextToken);
@@ -220,7 +231,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
 
       setNeedsSetup(false);
 
-      if (!token) {
+      if (!tokenRef.current) {
         return;
       }
 
@@ -240,11 +251,11 @@ export function AuthProvider({ children }: AuthProviderProps) {
       await checkOnboardingStatus();
     } catch (caughtError) {
       console.error('[Auth] Auth status check failed:', caughtError);
-      setError(t(AUTH_ERROR_MESSAGES.authStatusCheckFailed));
+      setError(tRef.current(AUTH_ERROR_MESSAGES.authStatusCheckFailed));
     } finally {
       setIsLoading(false);
     }
-  }, [checkOnboardingStatus, clearSession, t, token]);
+  }, [checkOnboardingStatus, clearSession]);
 
   useEffect(() => {
     if (IS_PLATFORM) {

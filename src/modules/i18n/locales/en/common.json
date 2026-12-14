@@ -461,6 +461,7 @@
     },
     "moveTo": "Move to",
     "select": {
+      "finish": "Done",
       "start": "Select",
       "cancel": "Cancel selection",
       "done": "Cancel",

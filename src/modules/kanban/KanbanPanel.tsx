@@ -259,7 +259,7 @@ export function KanbanPanel({ selectedProject, isVisible, board, onAskMascot, on
           </span>
         </button>
         <Button type="button" variant={selectionMode ? 'default' : 'outline'} size="sm" onClick={() => (selectionMode ? exitSelection() : setSelectionMode(true))} aria-pressed={selectionMode}>
-          <CheckSquare /> <span className="hidden sm:inline">{selectionMode ? t('kanban.select.cancel', { defaultValue: 'Cancel selection' }) : t('kanban.select.start', { defaultValue: 'Select' })}</span>
+          <CheckSquare /> <span className="hidden sm:inline">{selectionMode ? t('kanban.select.finish', { defaultValue: 'Done' }) : t('kanban.select.start', { defaultValue: 'Select' })}</span>
         </Button>
         <Button type="button" size="sm" onClick={() => setDialogTarget({ newInColumn: 'todo' })}>
           <Plus /> <span className="hidden sm:inline">{t('kanban.newCard', { defaultValue: 'New card' })}</span>

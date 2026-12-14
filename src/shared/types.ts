@@ -72,6 +72,8 @@ export type ScheduledMessage = {
 /** A single conversation inside a project, as returned by the sessions API and rendered in the sidebar and chat. */
 export type ProjectSession = {
   id: string;
+  // True for a conversation with the mascot: never listed in the sidebar.
+  isMascot?: boolean;
   title?: string;
   summary?: string;
   name?: string;

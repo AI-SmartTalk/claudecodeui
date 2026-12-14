@@ -9,3 +9,6 @@ export { default as kanbanMcpRoutes } from './kanban-mcp.routes.js';
 
 // Called by the server at boot: registers the kanban tools in each agent's MCP config.
 export { registerKanbanAgentTools } from './services/kanban-mcp.service.js';
+
+// kanbanService: used by the mascot module to read a card (description, comments, agent status) for its context.
+export { kanbanService } from './services/kanban.service.js';

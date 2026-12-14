@@ -4,6 +4,7 @@ import {
   APP_CONFIG_TABLE_SCHEMA_SQL,
   KANBAN_BOARDS_TABLE_SCHEMA_SQL,
   KANBAN_CARD_COMMENTS_TABLE_SCHEMA_SQL,
+  MASCOT_SESSIONS_TABLE_SCHEMA_SQL,
   KANBAN_CARD_SESSIONS_TABLE_SCHEMA_SQL,
   KANBAN_CONNECTORS_TABLE_SCHEMA_SQL,
   KANBAN_CARDS_TABLE_SCHEMA_SQL,
@@ -558,6 +559,8 @@ export const runMigrations = (db: Database) => {
     db.exec(KANBAN_RELEASES_TABLE_SCHEMA_SQL);
     db.exec('CREATE INDEX IF NOT EXISTS idx_kanban_releases_project ON kanban_releases(project_id, created_at)');
     addKanbanMergeColumns(db);
+    db.exec(MASCOT_SESSIONS_TABLE_SCHEMA_SQL);
+    db.exec('CREATE INDEX IF NOT EXISTS idx_mascot_sessions_session ON mascot_sessions(session_id)');
 
     db.exec('CREATE INDEX IF NOT EXISTS idx_session_ids_lookup ON sessions(session_id)');
     db.exec('CREATE INDEX IF NOT EXISTS idx_sessions_provider_session_id ON sessions(provider_session_id)');

@@ -280,7 +280,11 @@ function mapCliOptionsToSDK(options = {}) {
 
   sdkOptions.systemPrompt = {
     type: 'preset',
-    preset: 'claude_code'
+    preset: 'claude_code',
+    // Extra instructions the app attaches to a session (the mascot's personality).
+    ...(typeof options.appendSystemPrompt === 'string' && options.appendSystemPrompt.trim()
+      ? { append: options.appendSystemPrompt }
+      : {}),
   };
 
   sdkOptions.settingSources = ['project', 'user', 'local'];

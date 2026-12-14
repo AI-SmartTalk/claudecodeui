@@ -96,6 +96,16 @@ const tools: ToolDefinition[] = [
       required: ['card', 'body'],
     },
   },
+  {
+    name: 'kanban_run_card',
+    description: 'Launch (or resume) the dedicated agent of a card, in the card\'s own conversation: resumes the development or reruns the tests, with the comments not yet delivered. Ask the user to confirm before calling it. Fails if the agent is already working on the card.',
+    inputSchema: { type: 'object', properties: { card: CARD_REF_SCHEMA }, required: ['card'] },
+  },
+  {
+    name: 'kanban_stop_card',
+    description: 'Stop the agent currently working on a card. Ask the user to confirm before calling it.',
+    inputSchema: { type: 'object', properties: { card: CARD_REF_SCHEMA }, required: ['card'] },
+  },
 ];
 
 async function callKanbanApi(toolName: string, input: Record<string, unknown>): Promise<unknown> {

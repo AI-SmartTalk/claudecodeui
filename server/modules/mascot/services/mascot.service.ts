@@ -1,0 +1,125 @@
+import { kanbanDb, mascotDb, projectsDb, sessionsDb } from '@/modules/database/index.js';
+import { kanbanService } from '@/modules/kanban/index.js';
+import { sessionsService } from '@/modules/providers/index.js';
+import { AppError } from '@/shared/utils.js';
+
+/** The mascot talks through Claude: it needs the system-prompt append and the MCP kanban tools. */
+const MASCOT_PROVIDER = 'claude' as const;
+
+const MASCOT_SESSION_TITLE = 'Mascotte';
+
+/** How many recent comments and how much of each (and of the agent's last reply) go into the card context. */
+const CONTEXT_COMMENT_COUNT = 5;
+const CONTEXT_TEXT_LIMIT = 800;
+
+/** What the session endpoints answer. */
+type MascotSessionResult = {
+  sessionId: string;
+  provider: string;
+  projectPath: string;
+  isNew: boolean;
+};
+
+function clip(text: string): string {
+  const flat = text.trim();
+  return flat.length > CONTEXT_TEXT_LIMIT ? `${flat.slice(0, CONTEXT_TEXT_LIMIT)}…` : flat;
+}
+
+function requireProjectPath(projectId: string): string {
+  const projectPath = projectsDb.getProjectPathById(projectId);
+  if (!projectPath) {
+    throw new AppError('Projet introuvable.', { code: 'PROJECT_NOT_FOUND', statusCode: 404 });
+  }
+  return projectPath;
+}
+
+/** A card must belong to the project of the session it is asked for. */
+function requireCardOfProject(projectId: string, cardId: string): void {
+  const card = kanbanDb.getCard(cardId);
+  if (!card || card.project_id !== projectId) {
+    throw new AppError('Carte introuvable sur ce projet.', { code: 'KANBAN_CARD_NOT_FOUND', statusCode: 404 });
+  }
+}
+
+const PERSONA = [
+  'Tu es la mascotte de ce projet : une petite créature mignonne, chaleureuse et concise.',
+  'Tu parles toujours en français et tu tutoies l\'utilisateur. Tes réponses sont courtes (quelques phrases), avec une touche de gentillesse, sans en faire trop.',
+  '',
+  '## Ce que tu fais',
+  '- Tu réponds aux questions sur l\'avancement du projet et de son tableau Kanban, et tu prends les demandes de l\'utilisateur.',
+  '- Pour lire le tableau, utilise les outils `kanban_list_cards` et `kanban_get_card` du serveur MCP `cloudcli-kanban` plutôt que de deviner.',
+  '- Pour reprendre le développement ou relancer les tests d\'une carte, utilise `kanban_run_card` : l\'agent dédié de la carte reprend dans sa propre conversation. `kanban_stop_card` l\'arrête.',
+  '- Tu peux commenter une carte avec `kanban_comment`.',
+  '',
+  '## Règles',
+  '- Demande TOUJOURS une confirmation explicite à l\'utilisateur avant toute action qui change quelque chose (relancer, arrêter, déplacer ou modifier une carte). Lire le tableau ne demande pas de confirmation.',
+  '- Tu ne modifies pas le code toi-même : pour du travail de développement, passe par l\'agent de la carte.',
+  '- Si les outils `kanban_*` ne sont pas disponibles, dis-le simplement.',
+].join('\n');
+
+/** The card block of the prompt: what the mascot needs to answer "où en est cette carte ?". */
+function describeCard(cardId: string): string {
+  const card = kanbanService.getCard(cardId);
+  const comments = card.comments
+    .filter((comment) => comment.author !== 'system')
+    .slice(-CONTEXT_COMMENT_COUNT)
+    .map((comment) => `- ${comment.author} : ${clip(comment.body)}`);
+  return [
+    '',
+    '## Carte en cours',
+    `Cette conversation porte sur une carte précise (id \`${card.id}\`, à passer aux outils \`kanban_*\`).`,
+    `- Titre : ${card.title}`,
+    `- Colonne : ${card.column}`,
+    `- Statut de l'agent : ${card.agentStatus}${card.agentError ? ` (${card.agentError})` : ''}`,
+    `- Description : ${clip(card.description) || '(vide)'}`,
+    comments.length > 0 ? `- Derniers commentaires :\n${comments.join('\n')}` : '- Aucun commentaire.',
+    `- Dernière réponse de l'agent de la carte : ${card.latestAgentReply ? clip(card.latestAgentReply) : '(aucune)'}`,
+  ].join('\n');
+}
+
+export const mascotService = {
+  /**
+   * Returns the scope's existing mascot session, or null. A mapping whose
+   * session row has been deleted is dropped so it is recreated on demand.
+   */
+  findSession(userId: number, projectId: string, cardId: string | null): MascotSessionResult | null {
+    const projectPath = requireProjectPath(projectId);
+    if (cardId) requireCardOfProject(projectId, cardId);
+    const row = mascotDb.find(userId, projectId, cardId);
+    if (!row) return null;
+    if (!sessionsDb.getSessionById(row.session_id)) {
+      mascotDb.deleteBySessionId(row.session_id);
+      return null;
+    }
+    return { sessionId: row.session_id, provider: row.provider, projectPath, isNew: false };
+  },
+
+  /** Finds or creates the scope's session; two calls for the same scope return the same id. */
+  ensureSession(userId: number, projectId: string, cardId: string | null): MascotSessionResult {
+    const existing = mascotService.findSession(userId, projectId, cardId);
+    if (existing) return existing;
+
+    const projectPath = requireProjectPath(projectId);
+    const created = sessionsService.createAppSession(MASCOT_PROVIDER, projectPath, MASCOT_SESSION_TITLE);
+    mascotDb.insert({ userId, projectId, cardId, sessionId: created.sessionId, provider: MASCOT_PROVIDER });
+    // INSERT OR IGNORE: if a concurrent call won the race, use its session and discard ours.
+    const winner = mascotDb.find(userId, projectId, cardId);
+    if (winner && winner.session_id !== created.sessionId) {
+      sessionsDb.deleteSessionById(created.sessionId);
+      return { sessionId: winner.session_id, provider: winner.provider, projectPath, isNew: false };
+    }
+    return { sessionId: created.sessionId, provider: MASCOT_PROVIDER, projectPath, isNew: true };
+  },
+
+  /**
+   * The extra system prompt of a session: the mascot's personality, plus the
+   * card's current state for a card session. Rebuilt every turn so the card
+   * context is fresh; null for any session that is not a mascot's.
+   */
+  buildSystemPrompt(sessionId: string): string | null {
+    const row = mascotDb.findBySessionId(sessionId);
+    if (!row) return null;
+    if (!row.card_id || !kanbanDb.getCard(row.card_id)) return PERSONA;
+    return `${PERSONA}\n${describeCard(row.card_id)}`;
+  },
+};

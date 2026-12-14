@@ -48,6 +48,7 @@ import {
     initializeScheduledMessageDispatcher,
     scheduledMessagesRoutes,
 } from './modules/scheduled-messages/index.js';
+import { initializeMascot, mascotRoutes } from './modules/mascot/index.js';
 import { initializeKanbanAgents, kanbanMcpRoutes, kanbanRoutes, registerKanbanAgentTools } from './modules/kanban/index.js';
 import browserUseRoutes from './modules/browser-use/browser-use.routes.js';
 import { assetsRoutes } from './modules/assets/index.js';
@@ -201,6 +202,8 @@ app.use('/api/providers', authenticateToken, providerRoutes);
 app.use('/api/scheduled-messages', authenticateToken, scheduledMessagesRoutes);
 // Project kanban boards and the agents launched on their cards
 app.use('/api/kanban', authenticateToken, kanbanRoutes);
+// Conversations with the mascot, per project and per card
+app.use('/api/mascot', authenticateToken, mascotRoutes);
 // Tools the agents call through the cloudcli-kanban MCP server (authenticated by its own token)
 app.use('/api/kanban-mcp', kanbanMcpRoutes);
 
@@ -386,6 +389,7 @@ async function startServer() {
             initializeScheduledMessageDispatcher(providerRuntimeService);
             // Installs the card agent runner; cards a previous process left
             // running are reported as interrupted, queued ones start again.
+            initializeMascot();
             await initializeKanbanAgents(providerRuntimeService).catch((error: unknown) => {
                 console.error('[Kanban] Initialization failed:', getErrorMessage(error));
             });

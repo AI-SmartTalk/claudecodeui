@@ -408,6 +408,27 @@ CREATE TABLE IF NOT EXISTS kanban_card_comments (
 );
 `;
 
+/**
+ * The conversations a user holds with the mascot: one per project, and one per
+ * card when `card_id` is set. They are agent sessions like any other, but they
+ * are hidden from every conversation list. `card_key` is `card_id` or '' so a
+ * plain UNIQUE index treats "the project's session" as a single row (SQLite
+ * considers NULLs distinct). No foreign key to `sessions`, for the same reason
+ * as `kanban_card_sessions`.
+ */
+export const MASCOT_SESSIONS_TABLE_SCHEMA_SQL = `
+CREATE TABLE IF NOT EXISTS mascot_sessions (
+    user_id INTEGER NOT NULL,
+    project_id TEXT NOT NULL,
+    card_id TEXT DEFAULT NULL,
+    card_key TEXT NOT NULL DEFAULT '',
+    session_id TEXT NOT NULL,
+    provider TEXT NOT NULL,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (user_id, project_id, card_key)
+);
+`;
+
 export const INIT_SCHEMA_SQL = `
 -- Initialize authentication database
 PRAGMA foreign_keys = ON;

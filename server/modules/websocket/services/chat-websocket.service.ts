@@ -160,6 +160,17 @@ async function handleChatSend(
   await dispatchRun(ws, userId, resolved.sessionId, resolved.session, data, dependencies);
 }
 
+type SessionSystemPromptResolver = (sessionId: string) => string | null;
+
+let sessionSystemPromptResolver: SessionSystemPromptResolver | null = null;
+
+// Called by the mascot module at boot: gives a session extra system instructions
+// (the mascot's personality and board context) without the websocket module
+// importing the feature that owns them.
+export function setSessionSystemPromptResolver(resolver: SessionSystemPromptResolver | null): void {
+  sessionSystemPromptResolver = resolver;
+}
+
 type ResolvedSendTarget = {
   sessionId: string;
   session: NonNullable<ReturnType<typeof sessionsDb.getSessionById>>;
@@ -278,6 +289,8 @@ async function dispatchRun(
     images: uniqueAttachments.filter(isImageAttachmentDescriptor),
     files: uniqueAttachments.filter((descriptor) => !isImageAttachmentDescriptor(descriptor)),
     sessionId,
+    // Server-owned: a client-supplied value is always replaced, never trusted.
+    appendSystemPrompt: sessionSystemPromptResolver?.(sessionId) ?? undefined,
     cwd: clientOptions.cwd ?? session.project_path ?? undefined,
     projectPath: session.project_path ?? clientOptions.projectPath,
   };

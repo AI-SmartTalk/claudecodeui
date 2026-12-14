@@ -695,11 +695,18 @@ export function useSidebarController({
 
   const sortedProjects = useMemo(() => {
     const sorted = sortProjects(projectsWithResolvedStarState, projectSortOrder);
+    // The server already leaves mascot conversations out; this guards a payload that slips one in.
+    const withoutMascot = sorted.map((project) => {
+      const sessions = project.sessions ?? [];
+      return sessions.some((session) => session.isMascot)
+        ? { ...project, sessions: sessions.filter((session) => !session.isMascot) }
+        : project;
+    });
     if (showKanbanSessions || kanbanSessionIds.size === 0) {
-      return sorted;
+      return withoutMascot;
     }
 
-    return sorted.map((project) => {
+    return withoutMascot.map((project) => {
       const sessions = project.sessions ?? [];
       const visibleSessions = sessions.filter((session) => !kanbanSessionIds.has(String(session.id)));
       if (visibleSessions.length === sessions.length) {

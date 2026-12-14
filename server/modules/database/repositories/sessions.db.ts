@@ -1,4 +1,5 @@
 import { getConnection } from '@/modules/database/connection.js';
+import { notMascotSessionSql } from '@/modules/database/repositories/mascot.db.js';
 import { projectsDb } from '@/modules/database/repositories/projects.db.js';
 import { normalizeProjectPath } from '@/shared/utils.js';
 
@@ -528,7 +529,8 @@ export const sessionsDb = {
       .prepare(
         `SELECT ${SESSION_ROW_COLUMNS}
          FROM sessions
-         WHERE isArchived = 0`
+         WHERE isArchived = 0
+           AND ${notMascotSessionSql()}`
       )
       .all() as SessionRow[];
 
@@ -548,6 +550,7 @@ export const sessionsDb = {
     const visibilityClause = `
       sessions.isArchived = 0
       AND (projects.isArchived IS NULL OR projects.isArchived = 0)
+      AND ${notMascotSessionSql()}
     `;
     const rows = db
       .prepare(
@@ -586,6 +589,7 @@ export const sessionsDb = {
         `SELECT ${SESSION_ROW_COLUMNS}
          FROM sessions
          WHERE isArchived = 1
+           AND ${notMascotSessionSql()}
          ORDER BY datetime(COALESCE(updated_at, created_at)) DESC, session_id DESC`
       )
       .all() as SessionRow[];
@@ -601,7 +605,8 @@ export const sessionsDb = {
         `SELECT ${SESSION_ROW_COLUMNS}
          FROM sessions
          WHERE project_path = ?
-           AND isArchived = 0`
+           AND isArchived = 0
+           AND ${notMascotSessionSql()}`
       )
       .all(normalizedProjectPath) as SessionRow[];
 
@@ -635,6 +640,7 @@ export const sessionsDb = {
          FROM sessions
          WHERE project_path = ?
            AND isArchived = 0
+           AND ${notMascotSessionSql()}
          ORDER BY datetime(COALESCE(updated_at, created_at)) DESC, session_id DESC
          LIMIT ? OFFSET ?`
       )
@@ -651,7 +657,8 @@ export const sessionsDb = {
         `SELECT COUNT(*) AS count
          FROM sessions
          WHERE project_path = ?
-           AND isArchived = 0`
+           AND isArchived = 0
+           AND ${notMascotSessionSql()}`
       )
       .get(normalizedProjectPath) as { count: number } | undefined;
 

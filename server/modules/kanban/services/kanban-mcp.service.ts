@@ -168,6 +168,7 @@ export const kanbanMcpService = {
   /** Exposed for tests, which point it at a temporary store. */
   attachProofFiles,
 
+  /** Synchronous for board reads and edits; run/stop return a promise because they drive an agent. */
   callTool(toolName: string, input: Record<string, unknown>): unknown {
     const cwd = typeof input.cwd === 'string' && input.cwd ? input.cwd : '';
     if (!cwd) {
@@ -226,6 +227,17 @@ export const kanbanMcpService = {
         const attachments = attachProofFiles(input.files);
         const comment = kanbanDb.addComment({ cardId: card.id, author: 'agent', body, attachments, delivered: true });
         return { id: comment.id, card: card.id, attached: attachments.length };
+      }
+      case 'kanban_run_card': {
+        const card = findCard(projectId, input.card);
+        // The card's own agent (its dedicated conversation) takes over; this call returns once it is launched.
+        return kanbanService.startRun(card.id, { userId: null, newSession: false })
+          .then((started) => ({ id: started.id, title: started.title, column: started.column, agentStatus: started.agentStatus }));
+      }
+      case 'kanban_stop_card': {
+        const card = findCard(projectId, input.card);
+        return kanbanService.stopRun(card.id)
+          .then((stopped) => ({ id: stopped.id, title: stopped.title, column: stopped.column, agentStatus: stopped.agentStatus }));
       }
       default:
         throw new AppError(`Unknown tool ${toolName}.`, { code: 'UNKNOWN_TOOL', statusCode: 404 });

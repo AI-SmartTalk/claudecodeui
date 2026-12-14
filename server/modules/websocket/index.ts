@@ -9,3 +9,5 @@ export { broadcastSessionUpserted, broadcastSessionUpsertedBatch } from './servi
 // from a timer, with no socket to stream to or report errors on.
 export { runDetachedChatTurn } from './services/chat-websocket.service.js';
 export type { ProviderRuntimeGateway } from './services/chat-websocket.service.js';
+// setSessionSystemPromptResolver: used by the mascot module to attach its personality to its sessions' turns.
+export { setSessionSystemPromptResolver } from './services/chat-websocket.service.js';

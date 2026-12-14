@@ -31,7 +31,7 @@ router.post(
       throw new AppError('toolName is required.', { code: 'INVALID_REQUEST_BODY', statusCode: 400 });
     }
     const input = req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body as Record<string, unknown> : {};
-    res.json(createApiSuccessResponse(kanbanMcpService.callTool(toolName, input)));
+    res.json(createApiSuccessResponse(await kanbanMcpService.callTool(toolName, input)));
   }),
 );
 

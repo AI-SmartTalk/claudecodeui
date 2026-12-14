@@ -21,6 +21,8 @@ export type {
 // mascotDb: used by the Mascot module to map a user's project/card to its hidden mascot conversation.
 export { mascotDb } from './repositories/mascot.db.js';
 export type { MascotSessionRow } from './repositories/mascot.db.js';
+// projectVisitsDb: used by the Kanban module to remember when a user last saw a project's home.
+export { projectVisitsDb } from './repositories/project-visits.db.js';
 export { sessionsDb } from '@/modules/database/repositories/sessions.db.js';
 export { userDb } from '@/modules/database/repositories/users.js';
 // userPreferencesDb: used by the User module to persist the settings that used to live in browser localStorage.

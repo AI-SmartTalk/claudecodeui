@@ -5,6 +5,7 @@ import {
   KANBAN_BOARDS_TABLE_SCHEMA_SQL,
   KANBAN_CARD_COMMENTS_TABLE_SCHEMA_SQL,
   MASCOT_SESSIONS_TABLE_SCHEMA_SQL,
+  PROJECT_VISITS_TABLE_SCHEMA_SQL,
   KANBAN_CARD_SESSIONS_TABLE_SCHEMA_SQL,
   KANBAN_CONNECTORS_TABLE_SCHEMA_SQL,
   KANBAN_CARDS_TABLE_SCHEMA_SQL,
@@ -480,6 +481,14 @@ const addKanbanMergeColumns = (db: Database): void => {
   addColumnToTableIfNotExists(db, 'kanban_boards', boardColumns, 'merge_target', 'TEXT DEFAULT NULL');
 };
 
+/** Dates of the last column change and merge of a card (added after the table shipped). */
+const addKanbanEventDateColumns = (db: Database): void => {
+  const cardColumns = getTableInfo(db, 'kanban_cards').map((column) => column.name);
+  for (const name of ['column_changed_at', 'merged_at']) {
+    addColumnToTableIfNotExists(db, 'kanban_cards', cardColumns, name, 'DATETIME DEFAULT NULL');
+  }
+};
+
 const ensureProjectsForSessionPaths = (db: Database): void => {
   if (!tableExists(db, 'sessions')) {
     return;
@@ -559,6 +568,8 @@ export const runMigrations = (db: Database) => {
     db.exec(KANBAN_RELEASES_TABLE_SCHEMA_SQL);
     db.exec('CREATE INDEX IF NOT EXISTS idx_kanban_releases_project ON kanban_releases(project_id, created_at)');
     addKanbanMergeColumns(db);
+    addKanbanEventDateColumns(db);
+    db.exec(PROJECT_VISITS_TABLE_SCHEMA_SQL);
     db.exec(MASCOT_SESSIONS_TABLE_SCHEMA_SQL);
     db.exec('CREATE INDEX IF NOT EXISTS idx_mascot_sessions_session ON mascot_sessions(session_id)');
 

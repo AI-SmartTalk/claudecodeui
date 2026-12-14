@@ -303,6 +303,10 @@ CREATE TABLE IF NOT EXISTS kanban_cards (
     merge_target TEXT DEFAULT NULL,
     merge_status TEXT DEFAULT NULL,
     merge_error TEXT DEFAULT NULL,
+    -- When the card last changed column / was last merged (NULL = never since
+    -- these were tracked); they date the events of the "since your last visit" digest.
+    column_changed_at DATETIME DEFAULT NULL,
+    merged_at DATETIME DEFAULT NULL,
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (project_id) REFERENCES projects(project_id) ON DELETE CASCADE
@@ -426,6 +430,20 @@ CREATE TABLE IF NOT EXISTS mascot_sessions (
     provider TEXT NOT NULL,
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (user_id, project_id, card_key)
+);
+`;
+
+/**
+ * When a user last saw a project's home (the mascot's welcome). One row per
+ * user and project, written only when the client confirms it displayed the
+ * digest; `last_seen_at` is an ISO-8601 UTC timestamp.
+ */
+export const PROJECT_VISITS_TABLE_SCHEMA_SQL = `
+CREATE TABLE IF NOT EXISTS project_visits (
+    user_id INTEGER NOT NULL,
+    project_id TEXT NOT NULL,
+    last_seen_at TEXT NOT NULL,
+    PRIMARY KEY (user_id, project_id)
 );
 `;
 

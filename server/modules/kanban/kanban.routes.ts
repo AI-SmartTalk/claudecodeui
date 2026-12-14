@@ -7,6 +7,7 @@ import {
   KANBAN_PROVIDERS,
   kanbanService,
 } from '@/modules/kanban/services/kanban.service.js';
+import { kanbanDigestService } from '@/modules/kanban/services/kanban-digest.service.js';
 import type { KanbanCardUpdateInput } from '@/modules/kanban/services/kanban.service.js';
 import { AppError, asyncHandler, createApiSuccessResponse } from '@/shared/utils.js';
 
@@ -119,6 +120,15 @@ function readUpdate(body: Record<string, unknown>): KanbanCardUpdateInput {
   return update;
 }
 
+/** The optional `since` query parameter: an ISO-8601 date, or null when absent. */
+function readSince(value: unknown): string | null {
+  if (value === undefined || value === '') return null;
+  if (typeof value !== 'string' || Number.isNaN(Date.parse(value))) {
+    throw invalid('since must be an ISO-8601 date.');
+  }
+  return value;
+}
+
 const router = express.Router();
 
 router.get(
@@ -141,6 +151,26 @@ router.post(
       attachments: readAttachments(body.attachments),
     });
     res.status(201).json(createApiSuccessResponse(card));
+  }),
+);
+
+/** What changed since `since` (ISO) or, by default, the user's last visit: the mascot's welcome. */
+router.get(
+  '/projects/:projectId/digest',
+  asyncHandler(async (req: Request, res: Response) => {
+    const userId = readUserId(req);
+    if (userId === null) throw new AppError('Authentication required.', { code: 'UNAUTHORIZED', statusCode: 401 });
+    res.json(createApiSuccessResponse(kanbanDigestService.getDigest(userId, readParam(req, 'projectId'), readSince(req.query.since))));
+  }),
+);
+
+/** Marks the project as seen now; the client calls it once the welcome is displayed. */
+router.post(
+  '/projects/:projectId/visit',
+  asyncHandler(async (req: Request, res: Response) => {
+    const userId = readUserId(req);
+    if (userId === null) throw new AppError('Authentication required.', { code: 'UNAUTHORIZED', statusCode: 401 });
+    res.json(createApiSuccessResponse(kanbanDigestService.markVisited(userId, readParam(req, 'projectId'))));
   }),
 );
 

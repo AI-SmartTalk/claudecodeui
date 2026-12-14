@@ -305,6 +305,11 @@ export const api = {
     run: (cardId: string, body: { newSession?: boolean } = {}) =>
       post(`/api/kanban/cards/${encodeURIComponent(cardId)}/run`, body),
     stop: (cardId: string) => post(`/api/kanban/cards/${encodeURIComponent(cardId)}/stop`),
+    // What changed since the user's last visit (or `since`, ISO): the mascot's welcome.
+    digest: (projectId: string, since?: string) =>
+      get(`/api/kanban/projects/${encodeURIComponent(projectId)}/digest${since ? `?since=${encodeURIComponent(since)}` : ''}`),
+    // Marks the project as seen now; call it once the welcome is displayed.
+    markVisited: (projectId: string) => post(`/api/kanban/projects/${encodeURIComponent(projectId)}/visit`),
     // Merging a card's branch into another; conflicts launch the card's agent to resolve them.
     mergeStates: (projectId: string) =>
       get(`/api/kanban/projects/${encodeURIComponent(projectId)}/merge-states`),

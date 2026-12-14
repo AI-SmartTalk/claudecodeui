@@ -45,6 +45,8 @@ export type KanbanCardRow = {
   merge_target: string | null;
   merge_status: KanbanMergeStatus | null;
   merge_error: string | null;
+  column_changed_at: string | null;
+  merged_at: string | null;
   created_at: string;
   updated_at: string;
 };
@@ -120,7 +122,7 @@ export type KanbanCommentRow = {
 const CARD_COLUMNS =
   'id, project_id, title, description, column_key, position, provider, model, attachments, agent_status, agent_error, '
   + 'source, external_id, external_key, external_url, external_status, external_updated_at, external_meta, release_id, '
-  + 'work_branch, merge_target, merge_status, merge_error, created_at, updated_at';
+  + 'work_branch, merge_target, merge_status, merge_error, column_changed_at, merged_at, created_at, updated_at';
 
 const BOARD_COLUMNS = 'project_id, autopilot, paused_until, pause_reason, merge_target, updated_at';
 
@@ -244,6 +246,14 @@ export const kanbanDb = {
       assignments.push(`${PATCH_COLUMN_BY_FIELD[field]} = ?`);
       values.push(field === 'attachments' ? JSON.stringify(value) : value);
     }
+    // Date the transitions the digest reports; every column move and merge goes through here.
+    if (patch.columnKey !== undefined) {
+      assignments.push("column_changed_at = CASE WHEN column_key = ? THEN column_changed_at ELSE CURRENT_TIMESTAMP END");
+      values.push(patch.columnKey);
+    }
+    if (patch.mergeStatus === 'merged') {
+      assignments.push('merged_at = CURRENT_TIMESTAMP');
+    }
     if (assignments.length > 0) {
       getConnection()
         .prepare(`UPDATE kanban_cards SET ${assignments.join(', ')}, updated_at = CURRENT_TIMESTAMP WHERE id = ?`)
@@ -265,10 +275,12 @@ export const kanbanDb = {
     const result = db
       .prepare(
         `UPDATE kanban_cards
-         SET agent_status = ?, agent_error = ?, column_key = COALESCE(?, column_key), updated_at = CURRENT_TIMESTAMP
+         SET agent_status = ?, agent_error = ?,
+             column_changed_at = CASE WHEN ? IS NOT NULL AND ? <> column_key THEN CURRENT_TIMESTAMP ELSE column_changed_at END,
+             column_key = COALESCE(?, column_key), updated_at = CURRENT_TIMESTAMP
          WHERE id = ? AND agent_status = ?`,
       )
-      .run(next.agentStatus, next.agentError ?? null, next.columnKey ?? null, cardId, expected);
+      .run(next.agentStatus, next.agentError ?? null, next.columnKey ?? null, next.columnKey ?? null, next.columnKey ?? null, cardId, expected);
     return result.changes > 0;
   },
 
@@ -378,6 +390,19 @@ export const kanbanDb = {
          ORDER BY created_at ASC, rowid ASC`,
       )
       .all(cardId) as KanbanCommentRow[];
+  },
+
+  /** Non-system comments of a project's cards written after `since` (SQLite UTC format; null = all), oldest first. */
+  listProjectCommentsSince(projectId: string, since: string | null): KanbanCommentRow[] {
+    return getConnection()
+      .prepare(
+        `SELECT ${COMMENT_COLUMNS.split(', ').map((column) => `cc.${column}`).join(', ')}
+         FROM kanban_card_comments cc
+         JOIN kanban_cards c ON c.id = cc.card_id
+         WHERE c.project_id = ? AND cc.author <> 'system' AND (? IS NULL OR cc.created_at > ?)
+         ORDER BY cc.created_at ASC, cc.rowid ASC`,
+      )
+      .all(projectId, since, since) as KanbanCommentRow[];
   },
 
   /** Comment counts per card of a project, for the badges on the board. */

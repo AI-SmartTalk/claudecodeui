@@ -11,9 +11,11 @@ import type {
   KanbanMergeStatus,
   KanbanReleaseRow,
 } from '@/modules/database/index.js';
+import { resolveCardMedia } from '@/modules/kanban/services/kanban-media.service.js';
 import type { KanbanAgentRunner } from '@/modules/kanban/services/kanban-agent.service.js';
 import type { KanbanMergeService } from '@/modules/kanban/services/kanban-merge.service.js';
 import type { KanbanSyncService } from '@/modules/kanban/services/kanban-sync.service.js';
+import type { KanbanCardMediaDto, KanbanMediaReference } from '@/shared/types.js';
 import { AppError } from '@/shared/utils.js';
 
 /** Board columns in display order; the only values `column` may take. */
@@ -296,70 +298,23 @@ function proofsOf(comments: KanbanCommentRow[]): unknown[] {
     .slice(0, MAX_CARD_PROOFS);
 }
 
-/** A project file the agent pointed at in its replies, playable or viewable from the card. */
-type KanbanCardMediaDto = {
-  /** As written by the agent: relative to the project root (or absolute inside it). */
-  path: string;
-  /** File name, or the link text when the agent gave one. */
-  name: string;
-  kind: 'audio' | 'video' | 'image';
-};
-
-/** Most media listed on a card, newest first. */
-const MAX_CARD_MEDIA = 20;
-
-const MEDIA_KIND_BY_EXTENSION: Record<string, KanbanCardMediaDto['kind']> = {
-  mp3: 'audio', wav: 'audio', m4a: 'audio', aac: 'audio', flac: 'audio', ogg: 'audio', oga: 'audio', opus: 'audio', aiff: 'audio', aif: 'audio',
-  mp4: 'video', m4v: 'video', mov: 'video', webm: 'video',
-  png: 'image', jpg: 'image', jpeg: 'image', gif: 'image', webp: 'image',
-};
-
-function mediaKindOf(filePath: string): KanbanCardMediaDto['kind'] | null {
-  const extension = filePath.replace(/[?#].*$/, '').split('.').pop()?.toLowerCase() ?? '';
-  return MEDIA_KIND_BY_EXTENSION[extension] ?? null;
-}
-
-// Markdown links/images `[text](path)` and inline code `` `path` ``: the two
-// ways agents name a file in a reply.
+// Markdown links/images `[text](path)`, then inline code `` `path` `` (a file
+// with an extension, or a folder ending in `/`): the ways agents name files.
 const MARKDOWN_LINK = /!?\[([^\]]*)\]\(\s*<?([^)\s>]+)>?(?:\s+"[^"]*")?\s*\)/g;
-const INLINE_CODE_PATH = /`([^`\s]+\.[a-z0-9]{2,5})`/gi;
-
-function normalizeMediaPath(raw: string): string | null {
-  let value = raw.trim();
-  if (/^(https?:|data:|blob:|mailto:|#)/i.test(value)) return null;
-  if (value.startsWith('file://')) value = value.slice('file://'.length);
-  if (value.startsWith('./')) value = value.slice(2);
-  try {
-    value = decodeURI(value);
-  } catch {
-    // Keep the raw value when it is not valid percent-encoding.
-  }
-  value = value.replace(/:\d+(?::\d+)?$/, '');
-  return value && mediaKindOf(value) ? value : null;
-}
+const INLINE_CODE_PATH = /`([^`\s]+(?:\.[a-z0-9]{2,5}|\/))`/gi;
 
 /**
- * The audio, video and image files of the project that the agent linked in
- * its replies, newest reply first, deduplicated. Clients show them in the
- * card's "Médias" section with an inline player — nothing is copied.
+ * Every file or folder the agent named in its replies, newest reply first,
+ * raw and unverified: the media service checks them against the disk.
  */
-function mediaOf(comments: KanbanCommentRow[]): KanbanCardMediaDto[] {
-  const seen = new Set<string>();
-  const media: KanbanCardMediaDto[] = [];
-  const add = (rawPath: string, label: string) => {
-    const filePath = normalizeMediaPath(rawPath);
-    if (!filePath || seen.has(filePath)) return;
-    seen.add(filePath);
-    const fileName = filePath.split('/').pop() ?? filePath;
-    const name = label.trim() && label.trim() !== rawPath.trim() ? label.trim() : fileName;
-    media.push({ path: filePath, name, kind: mediaKindOf(filePath)! });
-  };
+function mediaReferencesOf(comments: KanbanCommentRow[]): KanbanMediaReference[] {
+  const references: KanbanMediaReference[] = [];
   for (const comment of [...comments].reverse()) {
     if (comment.author !== 'agent') continue;
-    for (const match of comment.body.matchAll(MARKDOWN_LINK)) add(match[2], match[1]);
-    for (const match of comment.body.matchAll(INLINE_CODE_PATH)) add(match[1], '');
+    for (const match of comment.body.matchAll(MARKDOWN_LINK)) references.push({ rawPath: match[2], label: match[1] });
+    for (const match of comment.body.matchAll(INLINE_CODE_PATH)) references.push({ rawPath: match[1], label: '' });
   }
-  return media.slice(0, MAX_CARD_MEDIA);
+  return references;
 }
 
 function buildCardDto(card: KanbanCardRow): KanbanCardDto {
@@ -485,15 +440,29 @@ export const kanbanService = {
     }));
   },
 
-  getCard(cardId: string): KanbanCardDto & { comments: KanbanCommentDto[]; media: KanbanCardMediaDto[] } {
+  getCard(cardId: string): KanbanCardDto & { comments: KanbanCommentDto[] } {
     const card = requireCard(cardId);
     const rows = kanbanDb.listComments(cardId);
     const comments = rows.map(toCommentDto);
     return {
       ...toCardDto(card, kanbanDb.listCardSessions(cardId), comments.length, latestAgentReplyOf(rows), proofsOf(rows)),
       comments,
-      media: mediaOf(rows),
     };
+  },
+
+  /**
+   * The card detail plus its « Médias »: the project's music, videos and
+   * images the agent linked, checked on disk (bare names and folders
+   * resolved), so clients never show a player for a missing file.
+   */
+  async getCardWithMedia(cardId: string): Promise<KanbanCardDto & { comments: KanbanCommentDto[]; media: KanbanCardMediaDto[] }> {
+    const card = this.getCard(cardId);
+    const projectRoot = projectsDb.getProjectPathById(card.projectId);
+    const rows = kanbanDb.listComments(cardId);
+    const media = projectRoot
+      ? await resolveCardMedia(cardId, projectRoot, mediaReferencesOf(rows), rows.map((row) => row.id).join(','))
+      : [];
+    return { ...card, media };
   },
 
   createCard(projectId: string, input: KanbanCardCreateInput): KanbanCardDto {

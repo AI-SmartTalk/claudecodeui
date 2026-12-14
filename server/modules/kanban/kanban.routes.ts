@@ -358,7 +358,7 @@ router.get(
 router.get(
   '/cards/:cardId',
   asyncHandler(async (req: Request, res: Response) => {
-    res.json(createApiSuccessResponse(kanbanService.getCard(readParam(req, 'cardId'))));
+    res.json(createApiSuccessResponse(await kanbanService.getCardWithMedia(readParam(req, 'cardId'))));
   }),
 );
 

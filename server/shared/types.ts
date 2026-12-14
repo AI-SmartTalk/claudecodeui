@@ -1604,6 +1604,34 @@ export type SandboxCommandService = {
 
 // ---------------------------
 
+//----------------- KANBAN CARD MEDIA ------------
+
+/**
+ * A project file (music, video, image) the agent linked in a card's replies,
+ * verified on disk. Returned on `GET /api/kanban/cards/:id` and shown by the
+ * web and iOS clients in the card's « Médias » section with a player.
+ * `path` is relative to the project root and always points at an existing file.
+ */
+export type KanbanCardMediaDto = {
+  path: string;
+  /** The link text when the agent gave one, else the file name. */
+  name: string;
+  kind: 'audio' | 'video' | 'image';
+};
+
+/**
+ * A file or folder name exactly as written in an agent reply (markdown link
+ * target or inline code), before any check. Produced by the kanban service,
+ * resolved against the project by the kanban media service.
+ */
+export type KanbanMediaReference = {
+  rawPath: string;
+  /** Markdown link text; empty for inline code. */
+  label: string;
+};
+
+// ---------------------------
+
 //----------------- KANBAN EXTERNAL TRACKER CONNECTORS ------------
 
 /**

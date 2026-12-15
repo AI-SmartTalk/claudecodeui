@@ -405,6 +405,34 @@ export const kanbanDb = {
       .all(projectId, since, since) as KanbanCommentRow[];
   },
 
+  /**
+   * Comments of every project's cards (system ones included) written after
+   * `since` (SQLite UTC format; null = all), newest first: the global activity feed.
+   */
+  listCommentsSince(since: string | null): KanbanCommentRow[] {
+    return getConnection()
+      .prepare(
+        `SELECT ${COMMENT_COLUMNS} FROM kanban_card_comments
+         WHERE (? IS NULL OR created_at > ?)
+         ORDER BY created_at DESC, rowid DESC`,
+      )
+      .all(since, since) as KanbanCommentRow[];
+  },
+
+  /**
+   * Conversations linked to any card after `since` (SQLite UTC format; null = all),
+   * newest first. Each link is an agent run starting: the global activity feed.
+   */
+  listCardSessionStartsSince(since: string | null): Array<{ card_id: string; session_id: string; created_at: string }> {
+    return getConnection()
+      .prepare(
+        `SELECT card_id, session_id, created_at FROM kanban_card_sessions
+         WHERE (? IS NULL OR created_at > ?)
+         ORDER BY created_at DESC, rowid DESC`,
+      )
+      .all(since, since) as Array<{ card_id: string; session_id: string; created_at: string }>;
+  },
+
   /** Comment counts per card of a project, for the badges on the board. */
   countProjectComments(projectId: string): Array<{ card_id: string; count: number }> {
     return getConnection()

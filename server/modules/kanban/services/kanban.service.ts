@@ -16,7 +16,7 @@ import type { KanbanAgentRunner } from '@/modules/kanban/services/kanban-agent.s
 import type { KanbanMergeService } from '@/modules/kanban/services/kanban-merge.service.js';
 import type { KanbanSyncService } from '@/modules/kanban/services/kanban-sync.service.js';
 import type { KanbanCardMediaDto, KanbanMediaReference } from '@/shared/types.js';
-import { AppError } from '@/shared/utils.js';
+import { AppError, projectDisplayName } from '@/shared/utils.js';
 
 /** Board columns in display order; the only values `column` may take. */
 export const KANBAN_COLUMNS: KanbanColumnKey[] = ['backlog', 'todo', 'in_progress', 'ai_test', 'review', 'done'];
@@ -659,11 +659,7 @@ export const kanbanService = {
   listRunningCards(): Array<KanbanCardDto & { projectName: string }> {
     const rows = [...kanbanDb.listCardsByAgentStatus('running'), ...kanbanDb.listCardsByAgentStatus('blocked')];
     return rows.map((card) => {
-      const project = projectsDb.getProjectById(card.project_id);
-      const projectName = project?.custom_project_name?.trim()
-        || project?.project_path.split(/[\\/]/).filter(Boolean).pop()
-        || 'Projet';
-      return { ...buildCardDto(card), projectName };
+      return { ...buildCardDto(card), projectName: projectDisplayName(projectsDb.getProjectById(card.project_id)) };
     });
   },
 

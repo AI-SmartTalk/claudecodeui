@@ -26,6 +26,7 @@ import type {
   NormalizedMessage,
   ProviderCurrentActiveModel,
   ProviderModelsDefinition,
+  ProjectRepositoryRow,
   ProviderSkillSource,
   SubagentActivity,
   WorkspacePathValidationResult,
@@ -1318,4 +1319,50 @@ export function findApplicationRoot(startDirectory: string): string {
   return path.basename(parentDirectory) === 'dist-server'
     ? path.dirname(parentDirectory)
     : parentDirectory;
+}
+
+// ---------------------------
+//----------------- SQLITE DATE AND TEXT EXCERPT UTILITIES ------------
+/**
+ * Converts SQLite's `CURRENT_TIMESTAMP` text ("YYYY-MM-DD HH:MM:SS", always UTC)
+ * to ISO-8601. Values that already contain a `T` are returned unchanged, so it
+ * is safe on rows written either way. Used by the Kanban digest and activity
+ * feeds to expose stored dates to clients.
+ */
+export function sqliteDateToIso(value: string): string {
+  return value.includes('T') ? value : `${value.replace(' ', 'T')}Z`;
+}
+
+/**
+ * Converts any ISO-8601 instant to SQLite's UTC text format, so it can be
+ * compared as a plain string with dates stored by `CURRENT_TIMESTAMP`. The
+ * caller must pass a parseable date (routes validate it first).
+ */
+export function isoToSqliteDate(iso: string): string {
+  return new Date(iso).toISOString().slice(0, 19).replace('T', ' ');
+}
+
+/**
+ * Collapses whitespace and truncates a free text (comment, error) to
+ * `maxLength` characters with an ellipsis; returns undefined for blank text so
+ * callers can omit the field. Used for short summaries in Kanban feeds.
+ */
+export function excerptText(body: string, maxLength: number): string | undefined {
+  const text = body.replace(/\s+/g, ' ').trim();
+  if (!text) return undefined;
+  return text.length > maxLength ? `${text.slice(0, maxLength - 1)}…` : text;
+}
+
+// ---------------------------
+//----------------- PROJECT DISPLAY NAME UTILITIES ------------
+/**
+ * The name shown for a project: its custom name when set, otherwise the last
+ * segment of its path, and "Projet" when the row is missing. Used by the
+ * Kanban running list and the galaxy overview/activity feeds, which label
+ * cards of several projects at once.
+ */
+export function projectDisplayName(project: Pick<ProjectRepositoryRow, 'custom_project_name' | 'project_path'> | null): string {
+  return project?.custom_project_name?.trim()
+    || project?.project_path.split(/[\\/]/).filter(Boolean).pop()
+    || 'Projet';
 }

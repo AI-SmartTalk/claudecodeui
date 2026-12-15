@@ -1,6 +1,6 @@
 import { kanbanDb, projectVisitsDb, projectsDb } from '@/modules/database/index.js';
 import type { KanbanCardRow, KanbanColumnKey } from '@/modules/database/index.js';
-import { AppError } from '@/shared/utils.js';
+import { AppError, excerptText, isoToSqliteDate, sqliteDateToIso } from '@/shared/utils.js';
 
 /** What happened on a card since the last visit. */
 type KanbanDigestKind = 'created' | 'to_test' | 'done' | 'failed' | 'merged' | 'agent_reply' | 'commented';
@@ -33,20 +33,8 @@ type KanbanDigest = {
 const MAX_HIGHLIGHTS = 10;
 const EXCERPT_LENGTH = 160;
 
-/** SQLite's CURRENT_TIMESTAMP text ("YYYY-MM-DD HH:MM:SS", UTC) to ISO-8601. */
-function sqliteToIso(value: string): string {
-  return value.includes('T') ? value : `${value.replace(' ', 'T')}Z`;
-}
-
-/** An ISO-8601 instant to SQLite's UTC text format, so it compares with stored dates as a string. */
-function isoToSqlite(iso: string): string {
-  return new Date(iso).toISOString().slice(0, 19).replace('T', ' ');
-}
-
 function excerptOf(body: string): string | undefined {
-  const text = body.replace(/\s+/g, ' ').trim();
-  if (!text) return undefined;
-  return text.length > EXCERPT_LENGTH ? `${text.slice(0, EXCERPT_LENGTH - 1)}…` : text;
+  return excerptText(body, EXCERPT_LENGTH);
 }
 
 /** True when `date` (SQLite format, may be null) is strictly after `since` (null = no lower bound). */
@@ -70,7 +58,7 @@ function collectHighlights(cards: KanbanCardRow[], sinceSql: string | null, comm
   const cardById = new Map(cards.map((card) => [card.id, card]));
   const settledCards = new Set<string>();
   const push = (card: KanbanCardRow, kind: KanbanDigestKind, at: string, excerpt?: string) => {
-    events.push({ cardId: card.id, title: card.title, kind, at: sqliteToIso(at), ...(excerpt ? { excerpt } : {}) });
+    events.push({ cardId: card.id, title: card.title, kind, at: sqliteDateToIso(at), ...(excerpt ? { excerpt } : {}) });
   };
 
   for (const card of cards) {
@@ -112,7 +100,7 @@ export const kanbanDigestService = {
     requireProject(projectId);
     const lastSeen = projectVisitsDb.getLastSeenAt(userId, projectId);
     const since = sinceOverride ?? lastSeen;
-    const sinceSql = since ? isoToSqlite(since) : null;
+    const sinceSql = since ? isoToSqliteDate(since) : null;
 
     const cards = kanbanDb.listCards(projectId);
     const highlights = collectHighlights(cards, sinceSql, kanbanDb.listProjectCommentsSince(projectId, sinceSql));

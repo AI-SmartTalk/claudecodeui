@@ -7,6 +7,7 @@ import {
   KANBAN_PROVIDERS,
   kanbanService,
 } from '@/modules/kanban/services/kanban.service.js';
+import { kanbanActivityService } from '@/modules/kanban/services/kanban-activity.service.js';
 import { kanbanDigestService } from '@/modules/kanban/services/kanban-digest.service.js';
 import type { KanbanCardUpdateInput } from '@/modules/kanban/services/kanban.service.js';
 import { AppError, asyncHandler, createApiSuccessResponse } from '@/shared/utils.js';
@@ -127,6 +128,16 @@ function readSince(value: unknown): string | null {
     throw invalid('since must be an ISO-8601 date.');
   }
   return value;
+}
+
+/** Optional positive integer query parameter (`limit`); absent means the service default. */
+function readLimit(value: unknown): number | null {
+  if (value === undefined || value === '') return null;
+  const limit = Number(value);
+  if (typeof value !== 'string' || !Number.isInteger(limit) || limit < 1) {
+    throw invalid('limit must be a positive integer.');
+  }
+  return limit;
 }
 
 const router = express.Router();
@@ -336,6 +347,24 @@ router.get(
   '/running',
   asyncHandler(async (_req: Request, res: Response) => {
     res.json(createApiSuccessResponse(kanbanService.listRunningCards()));
+  }),
+);
+
+/** The latest events of every project, newest first (the iOS galaxy's comets and beacons). */
+router.get(
+  '/activity',
+  asyncHandler(async (req: Request, res: Response) => {
+    const since = readSince(req.query.since);
+    const limit = readLimit(req.query.limit);
+    res.json(createApiSuccessResponse(kanbanActivityService.listActivity({ since, limit })));
+  }),
+);
+
+/** One summary per project (column counts, working agents, last activity, favourite): the galaxy's planets. */
+router.get(
+  '/overview',
+  asyncHandler(async (req: Request, res: Response) => {
+    res.json(createApiSuccessResponse(kanbanActivityService.getOverview(readUserId(req))));
   }),
 );
 

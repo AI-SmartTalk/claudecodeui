@@ -156,8 +156,10 @@ test('overview: counts per column, running agents with their last step, favourit
     assert.deepEqual(alphaOverview.counts, { backlog: 0, todo: 1, in_progress: 1, ai_test: 1, review: 1, done: 0 });
     assert.equal(alphaOverview.total, 4);
     assert.deepEqual(alphaOverview.toTest.map((card) => [card.title, card.column]), [['AI checks', 'ai_test'], ['Review me', 'review']]);
+    assert.ok(alphaOverview.toTest.every((card) => typeof card.since === 'string'));
     assert.equal(alphaOverview.running.length, 1);
     assert.equal(alphaOverview.running[0].title, 'Running');
+    assert.ok(alphaOverview.running[0].since);
     assert.deepEqual(alphaOverview.running[0].lastAction, { label: 'Édite', detail: 'App.swift', at: '2026-01-01T00:00:00Z' });
     assert.ok(alphaOverview.lastActivityAt);
     assert.ok(alphaOverview.recentEventCount >= 3);

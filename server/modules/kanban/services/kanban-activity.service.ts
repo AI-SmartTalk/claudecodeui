@@ -44,6 +44,8 @@ type KanbanProjectRunningAgent = {
   agentStatus: KanbanAgentStatus;
   /** The most recent step of its live conversation; null when nothing is known. */
   lastAction: { label: string; detail: string | null; at: string | null } | null;
+  /** ISO-8601 instant the card entered its column (elapsed time on the galaxy's mini board). */
+  since: string | null;
 };
 
 type KanbanProjectToTestCard = {
@@ -51,6 +53,8 @@ type KanbanProjectToTestCard = {
   title: string;
   /** `ai_test` (the agent checks its own work) or `review` (ready for the user to test). */
   column: 'ai_test' | 'review';
+  /** ISO-8601 instant the card entered its column (elapsed time on the galaxy's mini board). */
+  since: string | null;
 };
 
 type KanbanProjectOverview = {
@@ -185,6 +189,11 @@ function latestDate(card: KanbanCardRow): string {
     .reduce((latest, date) => (date > latest ? date : latest));
 }
 
+function columnSinceOf(card: KanbanCardRow): string | null {
+  const date = card.column_changed_at ?? card.updated_at ?? card.created_at;
+  return date ? sqliteDateToIso(date) : null;
+}
+
 function runningAgentOf(card: KanbanCardRow): KanbanProjectRunningAgent {
   let lastAction: KanbanProjectRunningAgent['lastAction'] = null;
   try {
@@ -193,7 +202,7 @@ function runningAgentOf(card: KanbanCardRow): KanbanProjectRunningAgent {
   } catch {
     // The card vanished between the two reads: no action to show.
   }
-  return { cardId: card.id, title: card.title, column: card.column_key, agentStatus: card.agent_status, lastAction };
+  return { cardId: card.id, title: card.title, column: card.column_key, agentStatus: card.agent_status, lastAction, since: columnSinceOf(card) };
 }
 
 // Consumed by the Kanban routes (GET /activity, GET /overview): the iOS galaxy home.
@@ -245,7 +254,7 @@ export const kanbanActivityService = {
         toTest: projectCards
           .filter((card) => card.column_key === 'ai_test' || card.column_key === 'review')
           .sort((a, b) => Number(b.column_key === 'ai_test') - Number(a.column_key === 'ai_test'))
-          .map((card) => ({ cardId: card.id, title: card.title, column: card.column_key as 'ai_test' | 'review' })),
+          .map((card) => ({ cardId: card.id, title: card.title, column: card.column_key as 'ai_test' | 'review', since: columnSinceOf(card) })),
         lastActivityAt: lastActivity ? sqliteDateToIso(lastActivity) : null,
         recentEventCount: recentCounts.get(project.id) ?? 0,
         lastSeenAt: userId === null ? null : projectVisitsDb.getLastSeenAt(userId, project.id),

@@ -1639,7 +1639,7 @@ export type KanbanMediaReference = {
  * the database's `KanbanColumnKey`; kept here because connectors live outside
  * the database module and must not depend on it.
  */
-export type KanbanBoardColumn = 'backlog' | 'todo' | 'in_progress' | 'review' | 'done';
+export type KanbanBoardColumn = 'backlog' | 'todo' | 'in_progress' | 'ai_test' | 'review' | 'done';
 
 /**
  * A tracker status reduced to what the board needs: its display name and its

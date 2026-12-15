@@ -229,13 +229,14 @@ export const DEFAULT_MODELS_CHANGED_EVENT = 'cloudcli:default-models-changed';
 //----------------- KANBAN BOARD ------------
 
 /** The columns of a project kanban board, in display order; mirrors the server's fixed column list. */
-export const KANBAN_COLUMN_ORDER: KanbanColumnKey[] = ['backlog', 'todo', 'in_progress', 'review', 'done'];
+export const KANBAN_COLUMN_ORDER: KanbanColumnKey[] = ['backlog', 'todo', 'in_progress', 'ai_test', 'review', 'done'];
 
 /** English fallback label of each kanban column, used as the i18n defaultValue of `kanban.columns.<key>`. */
 export const KANBAN_COLUMN_LABELS: Record<KanbanColumnKey, string> = {
   backlog: 'Backlog',
   todo: 'To do',
   in_progress: 'In progress',
+  ai_test: 'AI check',
   review: 'To test',
   done: 'Done',
 };

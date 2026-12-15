@@ -35,7 +35,7 @@ type PendingTurn = {
 };
 
 /** A fake runtime whose turns stay open until the test settles them, with a settable run outcome and clock. */
-function createFakeDependencies() {
+function createFakeDependencies({ autoFinishAiCheck = true }: { autoFinishAiCheck?: boolean } = {}) {
   const turns: PendingTurn[] = [];
   let sessionCounter = 0;
   const sessions = new Set<string>();
@@ -45,6 +45,11 @@ function createFakeDependencies() {
   };
   const dependencies: KanbanAgentDependencies = {
     runTurn: (input) => new Promise((resolve) => {
+      // The agent's self-check ends on its own unless a test wants to watch it.
+      if (autoFinishAiCheck && input.content.startsWith('Phase de test IA')) {
+        resolve({ started: true, error: null });
+        return;
+      }
       turns.push({ input, resolve });
     }),
     abortSession: async () => true,

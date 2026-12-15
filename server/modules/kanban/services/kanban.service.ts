@@ -19,7 +19,7 @@ import type { KanbanCardMediaDto, KanbanMediaReference } from '@/shared/types.js
 import { AppError } from '@/shared/utils.js';
 
 /** Board columns in display order; the only values `column` may take. */
-export const KANBAN_COLUMNS: KanbanColumnKey[] = ['backlog', 'todo', 'in_progress', 'review', 'done'];
+export const KANBAN_COLUMNS: KanbanColumnKey[] = ['backlog', 'todo', 'in_progress', 'ai_test', 'review', 'done'];
 
 /** Providers a card may be assigned to (mirrors LLMProvider). */
 export const KANBAN_PROVIDERS = ['claude', 'codex', 'cursor', 'opencode'];

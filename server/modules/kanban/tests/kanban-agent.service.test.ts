@@ -35,12 +35,17 @@ type PendingTurn = {
 };
 
 /** A fake runtime whose turns stay open until the test settles them. */
-function createFakeDependencies() {
+function createFakeDependencies({ autoFinishAiCheck = true }: { autoFinishAiCheck?: boolean } = {}) {
   const turns: PendingTurn[] = [];
   let sessionCounter = 0;
   const sessions = new Set<string>();
   const dependencies: KanbanAgentDependencies = {
     runTurn: (input) => new Promise((resolve) => {
+      // The agent's self-check ends on its own unless a test wants to watch it.
+      if (autoFinishAiCheck && input.content.startsWith('Phase de test IA')) {
+        resolve({ started: true, error: null });
+        return;
+      }
       turns.push({ input, resolve });
     }),
     abortSession: async () => true,
@@ -104,6 +109,56 @@ test('a run moves the card to review with the agent reply and the default model'
     assert.equal(settled.column, 'review');
     assert.equal(settled.comments.at(-1)?.author, 'agent');
     assert.match(settled.comments.at(-1)?.body ?? '', /Pour tester/);
+  });
+});
+
+test('finished work goes through the AI check before it reaches "to test"', async () => {
+  await withIsolatedDatabase(async () => {
+    const { dependencies, turns } = createFakeDependencies({ autoFinishAiCheck: false });
+    setKanbanAgentRunner(createKanbanAgentRunner(dependencies));
+    const projectId = createProject();
+    const card = kanbanService.createCard(projectId, {
+      title: 'Écrans à jour', description: '', column: 'todo', provider: 'claude', model: null, attachments: [],
+    });
+    await kanbanService.startRun(card.id, { userId: 1, newSession: false });
+
+    turns[0].resolve({ started: true, error: null });
+    await flush();
+
+    // The human must not be told to test yet: the agent is checking its own work.
+    assert.equal(turns.length, 2);
+    assert.match(turns[1].input.content, /Phase de test IA/);
+    assert.equal(turns[1].input.sessionId, turns[0].input.sessionId, 'the check runs in the same conversation');
+    const checking = kanbanService.getCard(card.id);
+    assert.equal(checking.column, 'ai_test');
+    assert.equal(checking.agentStatus, 'running');
+
+    turns[1].resolve({ started: true, error: null });
+    await flush();
+    const ready = kanbanService.getCard(card.id);
+    assert.equal(ready.column, 'review');
+    assert.equal(ready.agentStatus, 'idle');
+    assert.equal(turns.length, 2, 'the check is not followed by another check');
+  });
+});
+
+test('a failed AI check sends the card back to todo instead of "to test"', async () => {
+  await withIsolatedDatabase(async () => {
+    const { dependencies, turns } = createFakeDependencies({ autoFinishAiCheck: false });
+    setKanbanAgentRunner(createKanbanAgentRunner(dependencies));
+    const projectId = createProject();
+    const card = kanbanService.createCard(projectId, {
+      title: 'Écrans à jour', description: '', column: 'todo', provider: 'claude', model: null, attachments: [],
+    });
+    await kanbanService.startRun(card.id, { userId: 1, newSession: false });
+    turns[0].resolve({ started: true, error: null });
+    await flush();
+    turns[1].resolve({ started: true, error: 'quota dépassé' });
+    await flush();
+
+    const failed = kanbanService.getCard(card.id);
+    assert.equal(failed.column, 'todo');
+    assert.equal(failed.agentStatus, 'failed');
   });
 });
 

@@ -38,6 +38,7 @@ const COLUMN_DOTS: Record<KanbanColumnKey, string> = {
   backlog: 'bg-slate-400',
   todo: 'bg-sky-500',
   in_progress: 'bg-amber-500',
+  ai_test: 'bg-cyan-500',
   review: 'bg-violet-500',
   done: 'bg-emerald-500',
 };
@@ -47,7 +48,8 @@ const EMPTY_HINTS: Record<KanbanColumnKey, string> = {
   backlog: 'Ideas and tickets not planned yet.',
   todo: 'What the agent should pick up next.',
   in_progress: 'Cards the agent is working on.',
-  review: 'Finished by the agent — your turn to test.',
+  ai_test: 'The agent is checking its own work — not ready for you yet.',
+  review: 'Checked by the agent — your turn to test.',
   done: 'Tested and validated.',
 };
 

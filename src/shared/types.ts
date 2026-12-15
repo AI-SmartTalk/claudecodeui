@@ -1783,7 +1783,7 @@ export type DefaultModelMap = Partial<Record<LLMProvider, string>>;
 //----------------- KANBAN BOARD ------------
 
 /** One column of a project's kanban board, in the fixed order the server returns. */
-export type KanbanColumnKey = 'backlog' | 'todo' | 'in_progress' | 'review' | 'done';
+export type KanbanColumnKey = 'backlog' | 'todo' | 'in_progress' | 'ai_test' | 'review' | 'done';
 
 /**
  * What a card knows of its agent: idle, waiting in the project queue, working,

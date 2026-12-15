@@ -404,6 +404,7 @@
       "backlog": "Backlog",
       "todo": "To do",
       "in_progress": "In progress",
+      "ai_test": "AI check",
       "review": "To test",
       "done": "Done"
     },

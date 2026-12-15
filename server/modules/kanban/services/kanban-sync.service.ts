@@ -28,7 +28,7 @@ const DEFAULT_COLUMN_BY_CATEGORY: Record<string, KanbanColumnKey> = {
   done: 'done',
 };
 
-const COLUMNS: KanbanColumnKey[] = ['backlog', 'todo', 'in_progress', 'review', 'done'];
+const COLUMNS: KanbanColumnKey[] = ['backlog', 'todo', 'in_progress', 'ai_test', 'review', 'done'];
 
 /** Ticket attachments copied per card, and the largest one copied; bigger files stay a link in the tracker. */
 const MAX_ATTACHMENTS_PER_TICKET = 10;
@@ -261,6 +261,8 @@ export function createKanbanSyncService(
   async function onCardMoved(cardId: string, column: KanbanColumnKey): Promise<void> {
     const card = kanbanDb.getCard(cardId);
     if (!card) return;
+    // The agent's self-check is still "in progress" for the tracker.
+    if (column === 'ai_test') return;
     const target = pushTarget(card);
     if (!target || !target.options.pushStatus || !card.external_key) return;
     try {

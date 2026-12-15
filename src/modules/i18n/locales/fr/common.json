@@ -280,6 +280,7 @@
       "backlog": "Backlog",
       "todo": "À faire",
       "in_progress": "En cours",
+      "ai_test": "Test IA",
       "review": "À tester",
       "done": "Fait"
     },

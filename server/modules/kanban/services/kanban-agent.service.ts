@@ -64,7 +64,33 @@ type StartRunOptions = {
    * are still appended so none is lost.
    */
   prompt?: string;
+  /**
+   * This run is the agent's self-check of work it just finished: the card
+   * stays in "AI check" while it runs and only reaches "to test" afterwards.
+   */
+  verification?: boolean;
 };
+
+/** Columns where the agent is at work on a card: a run that ends badly sends the card back to "to do". */
+const WORKING_COLUMNS = new Set<KanbanColumnKey>(['in_progress', 'ai_test']);
+
+/**
+ * The instruction of the self-check run. The human only gets the card once
+ * this pass is over, so it insists on really being finished (proofs attached,
+ * nothing left running) rather than on announcing it.
+ */
+function buildVerificationPrompt(card: KanbanCardRow): string {
+  return [
+    `Phase de test IA sur la carte « ${card.title} ». Personne ne la testera avant que cette phase soit terminée.`,
+    '',
+    '1. Relis la demande de la carte et vérifie que tout est réellement fait, pas seulement annoncé.',
+    '2. Lance toi-même les vérifications (tests, typecheck, lint, build, rendu réel si l\'interface change) et corrige ce qui échoue.',
+    `3. Si le résultat se voit, vérifie que des captures À JOUR sont jointes avec \`kanban_comment\` (\`card\` = « ${card.id} », \`files\`) ; refais-les sinon.`,
+    '4. Assure-toi que le commit et le push sont faits et qu\'aucune tâche de fond ou attente (déploiement, génération, mise à jour d\'écran…) n\'est encore en cours.',
+    '',
+    'Quand tout est vraiment prêt, termine par un court résumé final et les étapes précises pour tester. Si quelque chose ne peut pas être terminé, dis-le clairement dans ce résumé.',
+  ].join('\n');
+}
 
 /** Tools the planning agent may not use: it reads the code and fills the board, it does not change files. */
 const PLANNER_DISALLOWED_TOOLS = ['Write', 'Edit', 'MultiEdit', 'NotebookEdit'];
@@ -393,7 +419,7 @@ export function createKanbanAgentRunner(dependencies: KanbanAgentDependencies) {
         kanbanDb.releaseComments(claimed.map((comment) => comment.id));
       }
       const reason = result.error ?? 'L\'agent n\'a pas pu démarrer.';
-      const failedColumn = card.column_key === 'in_progress' ? 'todo' as const : undefined;
+      const failedColumn = WORKING_COLUMNS.has(card.column_key) ? 'todo' as const : undefined;
       const transitioned = kanbanDb.transitionAgentStatus(cardId, 'running', {
         agentStatus: 'failed',
         agentError: reason,
@@ -407,9 +433,12 @@ export function createKanbanAgentRunner(dependencies: KanbanAgentDependencies) {
       return;
     }
 
-    // Finished work always lands in "to test", autopilot or not: the author
-    // validates with the agent's summary and proofs, then moves it to done.
-    const doneColumn = card.column_key === 'in_progress' ? 'review' as const : undefined;
+    // Finished work first goes through the agent's own check ("AI check"),
+    // and only then lands in "to test", autopilot or not: the author tests
+    // with the agent's summary and proofs, then moves it to done.
+    const doneColumn = card.column_key === 'in_progress'
+      ? 'ai_test' as const
+      : card.column_key === 'ai_test' ? 'review' as const : undefined;
     const transitioned = kanbanDb.transitionAgentStatus(cardId, 'running', {
       agentStatus: 'idle',
       agentError: null,
@@ -433,7 +462,10 @@ export function createKanbanAgentRunner(dependencies: KanbanAgentDependencies) {
         ? `${reply.slice(0, MAX_AGENT_COMMENT_LENGTH)}\n\n… (suite dans la conversation)`
         : reply;
       kanbanDb.addComment({ cardId, author: 'agent', body, sessionId, delivered: true });
-      dependencies.onAgentReply?.(cardId, reply);
+      // The tracker hears the reply that hands the card over, not the one before the self-check.
+      if (doneColumn !== 'ai_test') {
+        dependencies.onAgentReply?.(cardId, reply);
+      }
     }
 
     // A comment written while the agent worked is answered right away, in the same conversation.
@@ -444,6 +476,19 @@ export function createKanbanAgentRunner(dependencies: KanbanAgentDependencies) {
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         console.error('[Kanban] Could not relaunch for pending comments', { cardId, error: message });
+      }
+    }
+    if (doneColumn === 'ai_test') {
+      try {
+        await startRun(cardId, { userId, prompt: buildVerificationPrompt(card), verification: true });
+        return;
+      } catch (error) {
+        // The self-check could not start: do not leave the card stuck, hand it over as it is.
+        const message = error instanceof Error ? error.message : String(error);
+        console.error('[Kanban] Could not start the AI check', { cardId, error: message });
+        if (kanbanDb.updateCard(cardId, { columnKey: 'review' })) {
+          notifyMove(cardId, 'ai_test', 'review');
+        }
       }
     }
     await pump(card.project_id);
@@ -477,7 +522,7 @@ export function createKanbanAgentRunner(dependencies: KanbanAgentDependencies) {
    * (every other card would hit the same wall). The timer resumes it then.
    */
   function blockForUsageLimit(card: KanbanCardRow, sessionId: string, limit: { resetAt: string | null; message: string }): void {
-    const blockedColumn = card.column_key === 'in_progress' ? 'todo' as const : undefined;
+    const blockedColumn = WORKING_COLUMNS.has(card.column_key) ? 'todo' as const : undefined;
     const reason = `Limite d'usage du fournisseur atteinte : ${limit.message}`;
     const transitioned = kanbanDb.transitionAgentStatus(card.id, 'running', {
       agentStatus: 'blocked',
@@ -561,7 +606,10 @@ export function createKanbanAgentRunner(dependencies: KanbanAgentDependencies) {
       }
     }
 
-    const runningColumn = card.column_key === 'done' ? undefined : 'in_progress' as const;
+    // The self-check stays in its column; any other run (re)opens the card as "in progress".
+    const runningColumn = card.column_key === 'done' || (options.verification && card.column_key === 'ai_test')
+      ? undefined
+      : 'in_progress' as const;
     const updated = kanbanDb.updateCard(cardId, {
       agentStatus: 'running',
       agentError: null,
@@ -618,7 +666,7 @@ export function createKanbanAgentRunner(dependencies: KanbanAgentDependencies) {
     // Card first: the run's settle then sees it is no longer running and leaves it alone.
     // On autopilot, "to do" would hand it straight back to an agent: a stopped card leaves the queue.
     const autopilot = Boolean(kanbanDb.getBoard(card.project_id).autopilot);
-    const stoppedColumn = card.column_key === 'in_progress' ? (autopilot ? 'backlog' as const : 'todo' as const) : undefined;
+    const stoppedColumn = WORKING_COLUMNS.has(card.column_key) ? (autopilot ? 'backlog' as const : 'todo' as const) : undefined;
     if (kanbanDb.transitionAgentStatus(cardId, 'running', { agentStatus: 'idle', columnKey: stoppedColumn })) {
       notifyMove(cardId, card.column_key, stoppedColumn);
     }
@@ -708,7 +756,7 @@ export function createKanbanAgentRunner(dependencies: KanbanAgentDependencies) {
       kanbanDb.transitionAgentStatus(card.id, 'running', {
         agentStatus: autopilot ? 'blocked' : 'failed',
         agentError: 'Interrompu par un redémarrage du serveur.',
-        columnKey: card.column_key === 'in_progress' ? 'todo' : undefined,
+        columnKey: WORKING_COLUMNS.has(card.column_key) ? 'todo' : undefined,
       });
     }
     const projects = new Set([

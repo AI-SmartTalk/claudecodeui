@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { getConnection } from '@/modules/database/connection.js';
 
 /** The fixed columns of a project board, in display order. */
-export type KanbanColumnKey = 'backlog' | 'todo' | 'in_progress' | 'review' | 'done';
+export type KanbanColumnKey = 'backlog' | 'todo' | 'in_progress' | 'ai_test' | 'review' | 'done';
 
 /**
  * What the card knows of its agent; see the schema comment on `kanban_cards`.

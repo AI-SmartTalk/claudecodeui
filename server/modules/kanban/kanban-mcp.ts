@@ -25,8 +25,8 @@ const API_TIMEOUT_MS = 30_000;
 
 const COLUMN_SCHEMA = {
   type: 'string',
-  enum: ['backlog', 'todo', 'in_progress', 'review', 'done'],
-  description: 'Board column: backlog (not planned), todo (ready for an agent), in_progress, review (to test), done.',
+  enum: ['backlog', 'todo', 'in_progress', 'ai_test', 'review', 'done'],
+  description: 'Board column: backlog (not planned), todo (ready for an agent), in_progress, ai_test (the agent is verifying its own work), review (ready for the human to test), done.',
 };
 
 const CARD_REF_SCHEMA = {

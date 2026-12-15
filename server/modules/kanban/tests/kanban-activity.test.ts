@@ -35,7 +35,7 @@ async function withProjects(run: (projects: Projects) => Promise<void> | void): 
   }
 }
 
-const newCard = (projectId: string, title: string, columnKey: 'todo' | 'in_progress' = 'todo') =>
+const newCard = (projectId: string, title: string, columnKey: 'todo' | 'in_progress' | 'review' | 'ai_test' = 'todo') =>
   kanbanDb.createCard({ projectId, title, description: '', columnKey, provider: 'claude', model: null, attachments: [] });
 
 /** Moves every stored date into the past so only what happens next is "new". */
@@ -145,14 +145,17 @@ test('overview: counts per column, running agents with their last step, favourit
     });
     newCard(beta, 'Beta');
     projectsDb.updateProjectIsStarredById(beta, true);
+    newCard(alpha, 'Review me', 'review');
+    newCard(alpha, 'AI checks', 'ai_test');
 
     const overview = kanbanActivityService.getOverview(7, new Date());
     assert.deepEqual(overview.projects.map((project) => project.projectName), ['beta', 'alpha']);
     const [betaOverview, alphaOverview] = overview.projects;
     assert.equal(betaOverview.isStarred, true);
     assert.equal(alphaOverview.isStarred, false);
-    assert.deepEqual(alphaOverview.counts, { backlog: 0, todo: 1, in_progress: 1, ai_test: 0, review: 0, done: 0 });
-    assert.equal(alphaOverview.total, 2);
+    assert.deepEqual(alphaOverview.counts, { backlog: 0, todo: 1, in_progress: 1, ai_test: 1, review: 1, done: 0 });
+    assert.equal(alphaOverview.total, 4);
+    assert.deepEqual(alphaOverview.toTest.map((card) => [card.title, card.column]), [['AI checks', 'ai_test'], ['Review me', 'review']]);
     assert.equal(alphaOverview.running.length, 1);
     assert.equal(alphaOverview.running[0].title, 'Running');
     assert.deepEqual(alphaOverview.running[0].lastAction, { label: 'Édite', detail: 'App.swift', at: '2026-01-01T00:00:00Z' });

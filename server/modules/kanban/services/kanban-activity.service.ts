@@ -46,6 +46,13 @@ type KanbanProjectRunningAgent = {
   lastAction: { label: string; detail: string | null; at: string | null } | null;
 };
 
+type KanbanProjectToTestCard = {
+  cardId: string;
+  title: string;
+  /** `ai_test` (the agent checks its own work) or `review` (ready for the user to test). */
+  column: 'ai_test' | 'review';
+};
+
 type KanbanProjectOverview = {
   projectId: string;
   projectName: string;
@@ -54,6 +61,8 @@ type KanbanProjectOverview = {
   counts: Record<KanbanColumnKey, number>;
   total: number;
   running: KanbanProjectRunningAgent[];
+  /** Cards in « Test IA » then « À tester », for the galaxy's secondary row under « En cours ». */
+  toTest: KanbanProjectToTestCard[];
   /** ISO-8601 instant of the last change on any card of the board; null for an empty board. */
   lastActivityAt: string | null;
   /** Events of the last `RECENT_WINDOW_DAYS` days: how busy the project is (the planet's size). */
@@ -233,6 +242,10 @@ export const kanbanActivityService = {
         running: projectCards
           .filter((card) => card.agent_status === 'running' || card.agent_status === 'blocked')
           .map(runningAgentOf),
+        toTest: projectCards
+          .filter((card) => card.column_key === 'ai_test' || card.column_key === 'review')
+          .sort((a, b) => Number(b.column_key === 'ai_test') - Number(a.column_key === 'ai_test'))
+          .map((card) => ({ cardId: card.id, title: card.title, column: card.column_key as 'ai_test' | 'review' })),
         lastActivityAt: lastActivity ? sqliteDateToIso(lastActivity) : null,
         recentEventCount: recentCounts.get(project.id) ?? 0,
         lastSeenAt: userId === null ? null : projectVisitsDb.getLastSeenAt(userId, project.id),

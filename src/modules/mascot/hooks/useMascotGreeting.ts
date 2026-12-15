@@ -5,7 +5,7 @@ import { buildMascotDigest } from '@/modules/mascot/utils/mascotDigest';
 
 const LAST_VISIT_KEY_PREFIX = 'mascotLastVisit:';
 
-/** Projects already greeted since the page loaded, so flipping between tabs does not repeat the bubble. */
+/** Projects whose summary was dismissed since the page loaded, so flipping between tabs does not repeat the bubble. */
 const greetedProjects = new Set<string>();
 
 function readLastVisit(projectId: string): string | null {
@@ -38,13 +38,17 @@ export function useMascotGreeting(projectId: string, cards: KanbanCard[], isLoad
   }, [projectId]);
 
   useEffect(() => {
-    if (!enabled || isLoading || cards.length === 0 || greetedProjects.has(projectId)) return;
-    greetedProjects.add(projectId);
-    setDigest(buildMascotDigest(cards, readLastVisit(projectId)));
+    if (!enabled || isLoading || greetedProjects.has(projectId)) return;
+    // Cards left over from another project (while the board switches) must not be summed up.
+    const projectCards = cards.filter((card) => card.projectId === projectId);
+    if (projectCards.length === 0) return;
+    // Frozen at the first build: the live board keeps moving under the bubble.
+    setDigest((current) => current ?? buildMascotDigest(projectCards, readLastVisit(projectId)));
   }, [cards, enabled, isLoading, projectId]);
 
   const dismiss = useCallback(() => {
     recordVisit(projectId);
+    greetedProjects.add(projectId);
     setDigest(null);
   }, [projectId]);
 

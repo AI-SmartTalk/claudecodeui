@@ -24,7 +24,7 @@ type KanbanDigest = {
   /** ISO-8601 UTC lower bound of the digest; null on a first visit (the whole board is summarised). */
   since: string | null;
   isFirstVisit: boolean;
-  counts: { created: number; finished: number; failed: number; merged: number; running: number };
+  counts: { created: number; finished: number; toTest: number; failed: number; merged: number; running: number };
   highlights: KanbanDigestHighlight[];
   running: KanbanDigestRunning[];
 };
@@ -127,6 +127,7 @@ export const kanbanDigestService = {
       counts: {
         created: countOf(['created']),
         finished: countOf(['to_test', 'done']),
+        toTest: countOf(['to_test']),
         failed: countOf(['failed']),
         merged: countOf(['merged']),
         running: running.length,

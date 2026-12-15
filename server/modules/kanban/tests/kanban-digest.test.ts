@@ -58,7 +58,7 @@ test('after a visit the counters are zero until something moves, then a card sen
 
     const quiet = kanbanDigestService.getDigest(1, projectId);
     assert.equal(quiet.isFirstVisit, false);
-    assert.deepEqual(quiet.counts, { created: 0, finished: 0, failed: 0, merged: 0, running: 0 });
+    assert.deepEqual(quiet.counts, { created: 0, finished: 0, toTest: 0, failed: 0, merged: 0, running: 0 });
     assert.deepEqual(quiet.highlights, []);
 
     // The visit is stored with millisecond precision; stored dates have second precision.

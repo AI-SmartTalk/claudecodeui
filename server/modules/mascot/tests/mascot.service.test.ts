@@ -103,3 +103,23 @@ test('the system prompt gives the persona, and the card context for a card sessi
     assert.equal(mascotService.buildSystemPrompt(ordinary.sessionId), null);
   });
 });
+
+test('mascot sessions run on the mascot model, Opus by default; other sessions are untouched', async () => {
+  await withIsolatedDatabase(async (workspace) => {
+    const projectId = projectsDb.createProjectPath(workspace)!.project!.project_id;
+    const mascot = mascotService.ensureSession(1, projectId, null);
+    const ordinary = sessionsService.createAppSession('claude', workspace, 'Agent de carte');
+
+    assert.equal(mascotService.getModel(), 'opus');
+    assert.equal(mascotService.resolveSessionModel(mascot.sessionId), 'opus');
+    assert.equal(mascotService.resolveSessionModel(ordinary.sessionId), null);
+
+    // Read every turn: an existing conversation switches at its next message.
+    assert.equal(await mascotService.setModel(' sonnet '), 'sonnet');
+    assert.equal(mascotService.resolveSessionModel(mascot.sessionId), 'sonnet');
+    assert.equal(mascotService.resolveSessionModel(ordinary.sessionId), null);
+
+    await assert.rejects(() => mascotService.setModel('gpt-9'), /indisponible/);
+    assert.equal(mascotService.getModel(), 'sonnet');
+  });
+});

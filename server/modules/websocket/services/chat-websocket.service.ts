@@ -171,6 +171,16 @@ export function setSessionSystemPromptResolver(resolver: SessionSystemPromptReso
   sessionSystemPromptResolver = resolver;
 }
 
+type SessionModelResolver = (sessionId: string) => string | null;
+
+let sessionModelResolver: SessionModelResolver | null = null;
+
+// Called by the mascot module at boot: the model a session's turn uses when the
+// client sends none. A model chosen by the client always wins.
+export function setSessionModelResolver(resolver: SessionModelResolver | null): void {
+  sessionModelResolver = resolver;
+}
+
 type ResolvedSendTarget = {
   sessionId: string;
   session: NonNullable<ReturnType<typeof sessionsDb.getSessionById>>;
@@ -257,8 +267,14 @@ async function dispatchRun(
   // Record what this turn runs with so reopening the session later restores the
   // same model and reasoning effort, and so the resume path has a
   // session-scoped model answer to use.
-  if (typeof clientOptions.model === 'string' && clientOptions.model.trim()) {
-    providerModelsService.setSessionModel(provider, sessionId, clientOptions.model);
+  // A client-chosen model wins; otherwise the session's owner (the mascot) may
+  // name one, recorded too so the resume path does not fall back on an older choice.
+  const clientModel = typeof clientOptions.model === 'string' && clientOptions.model.trim()
+    ? clientOptions.model
+    : null;
+  const turnModel = clientModel ?? sessionModelResolver?.(sessionId) ?? null;
+  if (turnModel) {
+    providerModelsService.setSessionModel(provider, sessionId, turnModel);
   }
   if (typeof clientOptions.effort === 'string' && clientOptions.effort.trim()) {
     providerModelsService.setSessionEffort(provider, sessionId, clientOptions.effort);
@@ -283,6 +299,7 @@ async function dispatchRun(
   const runtimeOptions: AnyRecord = {
     ...clientOptions,
     ...extraRuntimeOptions,
+    ...(turnModel ? { model: turnModel } : {}),
     // Attachments are re-validated server-side: only direct children of the
     // global upload store may reach provider runtimes or their file tools.
     attachments: uniqueAttachments,

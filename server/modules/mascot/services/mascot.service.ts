@@ -1,12 +1,24 @@
-import { kanbanDb, mascotDb, projectsDb, sessionsDb } from '@/modules/database/index.js';
+import { appConfigDb, kanbanDb, mascotDb, projectsDb, sessionsDb } from '@/modules/database/index.js';
 import { kanbanService } from '@/modules/kanban/index.js';
-import { sessionsService } from '@/modules/providers/index.js';
+import { providerModelsService, sessionsService } from '@/modules/providers/index.js';
 import { AppError } from '@/shared/utils.js';
 
 /** The mascot talks through Claude: it needs the system-prompt append and the MCP kanban tools. */
 const MASCOT_PROVIDER = 'claude' as const;
 
 const MASCOT_SESSION_TITLE = 'Mascotte';
+
+/**
+ * The mascot's own model, kept apart from the per-provider defaults so choosing it
+ * never changes the model of the Kanban card agents or of the web chat.
+ */
+const MASCOT_MODEL_CONFIG_KEY = 'mascot_model';
+const DEFAULT_MASCOT_MODEL = 'opus';
+
+/** The stored mascot model, Opus until the user picks another one. */
+function readMascotModel(): string {
+  return appConfigDb.get(MASCOT_MODEL_CONFIG_KEY)?.trim() || DEFAULT_MASCOT_MODEL;
+}
 
 /** How many recent comments and how much of each (and of the agent's last reply) go into the card context. */
 const CONTEXT_COMMENT_COUNT = 5;
@@ -122,5 +134,37 @@ export const mascotService = {
     if (!row) return null;
     if (!row.card_id || !kanbanDb.getCard(row.card_id)) return PERSONA;
     return `${PERSONA}\n${describeCard(row.card_id)}`;
+  },
+
+  /** The model mascot conversations run with. Consumed by the mascot routes (iOS settings). */
+  getModel(): string {
+    return readMascotModel();
+  },
+
+  /**
+   * Stores the mascot model after checking it exists in the Claude catalog (custom
+   * models included). Consumed by the mascot routes (iOS settings).
+   */
+  async setModel(model: string): Promise<string> {
+    const normalized = model.trim();
+    const catalog = await providerModelsService.getProviderModels(MASCOT_PROVIDER);
+    if (!catalog.OPTIONS.some((option) => option.value === normalized)) {
+      throw new AppError(`Modèle « ${normalized} » indisponible pour Claude.`, {
+        code: 'UNSUPPORTED_MODEL',
+        statusCode: 400,
+      });
+    }
+    appConfigDb.set(MASCOT_MODEL_CONFIG_KEY, normalized);
+    return normalized;
+  },
+
+  /**
+   * The model a session's turn falls back on when the client names none: the mascot
+   * model for a mascot session, null for any other session (which keeps its own logic).
+   * Read every turn, so a change applies to existing conversations at their next message.
+   * Consumed by the websocket module's chat gateway through the mascot module's boot.
+   */
+  resolveSessionModel(sessionId: string): string | null {
+    return mascotDb.findBySessionId(sessionId) ? readMascotModel() : null;
   },
 };

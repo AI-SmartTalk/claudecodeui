@@ -50,6 +50,17 @@ test('POST is idempotent, GET never creates, and bad input is refused', async ()
 
     assert.equal((await post(projectId, { cardId: 42 })).status, 400);
     assert.equal((await post('missing', {})).status, 404);
+
+    // The mascot model: Opus until changed, validated against the Claude catalog.
+    const modelUrl = base.replace(/\/projects$/, '/model');
+    const put = (body: unknown) => fetch(modelUrl, {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    });
+    assert.deepEqual(((await (await fetch(modelUrl)).json()) as { data: unknown }).data, { model: 'opus' });
+    assert.equal((await put({ model: 'sonnet' })).status, 200);
+    assert.deepEqual(((await (await fetch(modelUrl)).json()) as { data: unknown }).data, { model: 'sonnet' });
+    assert.equal((await put({ model: 'gpt-9' })).status, 400);
+    assert.equal((await put({})).status, 400);
   } finally {
     server.close();
     closeConnection();

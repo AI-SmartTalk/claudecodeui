@@ -52,4 +52,23 @@ router.get(
   }),
 );
 
+/** The model mascot conversations run with (Opus by default), shown in the iOS settings. */
+router.get(
+  '/model',
+  asyncHandler(async (_req: Request, res: Response) => {
+    res.json(createApiSuccessResponse({ model: mascotService.getModel() }));
+  }),
+);
+
+/** Changes the mascot model; it applies from the next message of every mascot conversation. */
+router.put(
+  '/model',
+  asyncHandler(async (req: Request, res: Response) => {
+    const body = req.body && typeof req.body === 'object' ? req.body as Record<string, unknown> : {};
+    if (typeof body.model !== 'string' || !body.model.trim()) throw invalid('model is required.');
+    const model = await mascotService.setModel(body.model);
+    res.json(createApiSuccessResponse({ model }));
+  }),
+);
+
 export default router;

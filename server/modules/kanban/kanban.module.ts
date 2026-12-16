@@ -3,7 +3,7 @@ import { readdir, stat } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
-import { projectsDb, sessionsDb } from '@/modules/database/index.js';
+import { kanbanDb, projectsDb, sessionsDb } from '@/modules/database/index.js';
 import { createJiraCloudConnector } from '@/modules/kanban/connectors/jira-cloud.connector.js';
 import { createKanbanAgentRunner, detectUsageLimit } from '@/modules/kanban/services/kanban-agent.service.js';
 import type { KanbanRunOutcome } from '@/modules/kanban/services/kanban-agent.service.js';
@@ -11,7 +11,7 @@ import { createKanbanMergeService } from '@/modules/kanban/services/kanban-merge
 import { createKanbanSyncService } from '@/modules/kanban/services/kanban-sync.service.js';
 import { setKanbanAgentRunner, setKanbanRuntime } from '@/modules/kanban/services/kanban.service.js';
 import { providerModelsService, sessionSynchronizerService, sessionsService } from '@/modules/providers/index.js';
-import { chatRunRegistry, runDetachedChatTurn } from '@/modules/websocket/index.js';
+import { addSessionBypassPermissionsResolver, chatRunRegistry, runDetachedChatTurn } from '@/modules/websocket/index.js';
 import type { ProviderRuntimeGateway } from '@/modules/websocket/index.js';
 import type { LLMProvider, NormalizedMessage } from '@/shared/types.js';
 
@@ -226,6 +226,11 @@ export async function initializeKanbanAgents(runtime: ProviderRuntimeGateway): P
     getProjectPath: (projectId) => projectsDb.getProjectPathById(projectId),
     startRun: (cardId, options) => runner.startRun(cardId, options),
   });
+
+  // A card's conversation never asks for a permission: its agent runs without
+  // prompts, and a message typed in it from a chat (whatever mode the client
+  // sends) must not restart that agent in a mode that blocks on the phone.
+  addSessionBypassPermissionsResolver((sessionId) => Boolean(kanbanDb.findCardBySession(sessionId)));
 
   setKanbanAgentRunner(runner);
   setKanbanRuntime({

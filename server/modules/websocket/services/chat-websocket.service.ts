@@ -171,6 +171,50 @@ export function setSessionSystemPromptResolver(resolver: SessionSystemPromptReso
   sessionSystemPromptResolver = resolver;
 }
 
+type SessionAllowedToolsResolver = (sessionId: string) => string[] | null;
+
+let sessionAllowedToolsResolver: SessionAllowedToolsResolver | null = null;
+
+// Called by the mascot module at boot: tools a session runs without a permission
+// prompt, added to what the client already allows (never removing a restriction).
+export function setSessionAllowedToolsResolver(resolver: SessionAllowedToolsResolver | null): void {
+  sessionAllowedToolsResolver = resolver;
+}
+
+type SessionBypassPermissionsResolver = (sessionId: string) => boolean;
+
+const sessionBypassPermissionsResolvers = new Set<SessionBypassPermissionsResolver>();
+
+// Called at boot by the mascot module (its conversations) and the Kanban module
+// (card conversations): sessions that run every tool without a permission
+// prompt, whatever permission mode the client sends. Both are driven from a
+// phone, where a prompt mid-run just blocks; and a client sending another mode
+// than the running agent's would restart its process in that mode. A session
+// bypasses when any resolver says so. Returns the unregistration (tests).
+export function addSessionBypassPermissionsResolver(resolver: SessionBypassPermissionsResolver): () => void {
+  sessionBypassPermissionsResolvers.add(resolver);
+  return () => { sessionBypassPermissionsResolvers.delete(resolver); };
+}
+
+function sessionBypassesPermissions(sessionId: string): boolean {
+  for (const resolver of sessionBypassPermissionsResolvers) {
+    if (resolver(sessionId)) return true;
+  }
+  return false;
+}
+
+/** The client's tool settings plus the tools the server pre-approves for this session. */
+function withServerAllowedTools(clientSettings: unknown, serverAllowed: string[] | null, bypass: boolean): unknown {
+  if (!serverAllowed?.length && !bypass) return clientSettings;
+  const settings = (clientSettings && typeof clientSettings === 'object' ? clientSettings : {}) as AnyRecord;
+  const clientAllowed = Array.isArray(settings.allowedTools) ? (settings.allowedTools as string[]) : [];
+  return {
+    ...settings,
+    allowedTools: [...new Set([...clientAllowed, ...(serverAllowed ?? [])])],
+    ...(bypass ? { skipPermissions: true } : {}),
+  };
+}
+
 type SessionModelResolver = (sessionId: string) => string | null;
 
 let sessionModelResolver: SessionModelResolver | null = null;
@@ -296,6 +340,8 @@ async function dispatchRun(
   // Brand-new sessions have no provider id yet, so the runtime starts fresh
   // and announces one, which the gateway writer captures and maps back to the
   // app session id.
+  // Server-owned: a session the server marks as « no prompts » ignores the client's permission mode.
+  const bypassPermissions = sessionBypassesPermissions(sessionId);
   const runtimeOptions: AnyRecord = {
     ...clientOptions,
     ...extraRuntimeOptions,
@@ -308,6 +354,8 @@ async function dispatchRun(
     sessionId,
     // Server-owned: a client-supplied value is always replaced, never trusted.
     appendSystemPrompt: sessionSystemPromptResolver?.(sessionId) ?? undefined,
+    toolsSettings: withServerAllowedTools(clientOptions.toolsSettings, sessionAllowedToolsResolver?.(sessionId) ?? null, bypassPermissions),
+    ...(bypassPermissions ? { permissionMode: 'bypassPermissions' } : {}),
     cwd: clientOptions.cwd ?? session.project_path ?? undefined,
     projectPath: session.project_path ?? clientOptions.projectPath,
   };

@@ -11,5 +11,9 @@ export { runDetachedChatTurn } from './services/chat-websocket.service.js';
 export type { ProviderRuntimeGateway } from './services/chat-websocket.service.js';
 // setSessionSystemPromptResolver: used by the mascot module to attach its personality to its sessions' turns.
 export { setSessionSystemPromptResolver } from './services/chat-websocket.service.js';
+// setSessionAllowedToolsResolver: used by the mascot module to pre-approve its kanban tools, so a phone user is never asked.
+export { setSessionAllowedToolsResolver } from './services/chat-websocket.service.js';
 // setSessionModelResolver: used by the mascot module to run its conversations on the mascot model (Opus by default).
 export { setSessionModelResolver } from './services/chat-websocket.service.js';
+// addSessionBypassPermissionsResolver: used by the mascot and Kanban modules so their sessions never ask for a permission (driven from a phone).
+export { addSessionBypassPermissionsResolver } from './services/chat-websocket.service.js';

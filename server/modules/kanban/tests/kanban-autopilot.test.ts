@@ -336,3 +336,30 @@ test('a merge run that ends on the target branch keeps the card\'s work branch',
     assert.equal(kanbanService.getCard(card.id).workBranch, 'feat/x', 'ending on the merge target is not a new work branch');
   });
 });
+
+test('feedback left "pending" on a card sent back to "to do" starts nothing and reaches the agent on its next run', async () => {
+  await withIsolatedDatabase(async () => {
+    const { dependencies, turns } = createFakeDependencies();
+    setKanbanAgentRunner(createKanbanAgentRunner(dependencies));
+    const projectId = createProject();
+    await kanbanService.updateSettings(projectId, { autopilot: true });
+    const card = newCard(projectId, 'Écran à revoir');
+    await flush();
+    turns[0].resolve({ started: true, error: null });
+    await flush();
+    assert.equal(kanbanService.getCard(card.id).column, 'review');
+
+    // Autopilot off while the feedback is written: the comment alone must not start a run.
+    await kanbanService.updateSettings(projectId, { autopilot: false });
+    await kanbanService.addComment(card.id, { body: 'Le bouton est mal aligné', attachments: [], relaunch: false, pending: true, userId: null });
+    kanbanService.updateCard(card.id, { column: 'todo' });
+    await flush();
+    assert.equal(turns.length, 1, 'a pending comment starts no run');
+    assert.equal(kanbanService.getCard(card.id).column, 'todo');
+
+    await kanbanService.updateSettings(projectId, { autopilot: true });
+    await flush();
+    assert.equal(turns.length, 2);
+    assert.match(turns[1].input.content, /Le bouton est mal aligné/, 'the agent reads the feedback when it takes the card again');
+  });
+});

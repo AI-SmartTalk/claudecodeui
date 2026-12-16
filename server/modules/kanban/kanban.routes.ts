@@ -420,6 +420,8 @@ router.post(
       attachments,
       // Relaunching is the default: that is what a comment on a card is for.
       relaunch: body.relaunch !== false,
+      // Kept for the card's next run without starting one (feedback on a card sent back to « À faire »).
+      pending: body.pending === true,
       userId: readUserId(req),
     });
     res.status(201).json(createApiSuccessResponse(card));

@@ -62,6 +62,8 @@ type KanbanProjectOverview = {
   projectName: string;
   projectPath: string;
   isStarred: boolean;
+  /** « Pilote auto » of the board: the galaxy sets the planet's ships orbiting (parked when off). */
+  autopilot: boolean;
   counts: Record<KanbanColumnKey, number>;
   total: number;
   running: KanbanProjectRunningAgent[];
@@ -246,6 +248,7 @@ export const kanbanActivityService = {
         projectName: project.name,
         projectPath: project.path,
         isStarred: project.isStarred,
+        autopilot: Boolean(kanbanDb.getBoard(project.id).autopilot),
         counts,
         total: projectCards.length,
         running: projectCards

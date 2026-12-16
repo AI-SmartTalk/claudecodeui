@@ -526,10 +526,13 @@ export const kanbanService = {
   /**
    * Adds a user comment. With `relaunch`, the agent picks it up now when the
    * card is idle, or as soon as its current run ends when it is working.
+   * With `pending` (and no relaunch), the comment waits for the card's next
+   * run: the galaxy's « Pas bon » sends the card back to « À faire » with the
+   * feedback attached, and the agent reads it when it starts the card again.
    */
   async addComment(
     cardId: string,
-    input: { body: string; attachments: unknown[]; relaunch: boolean; userId: number | null },
+    input: { body: string; attachments: unknown[]; relaunch: boolean; pending?: boolean; userId: number | null },
   ): Promise<KanbanCardDto & { comments: KanbanCommentDto[] }> {
     const card = requireCard(cardId);
     kanbanDb.addComment({
@@ -538,7 +541,7 @@ export const kanbanService = {
       body: input.body,
       attachments: input.attachments,
       // A comment that should not reach the agent is marked delivered up front.
-      delivered: !input.relaunch,
+      delivered: !input.relaunch && !input.pending,
     });
     if (input.relaunch && card.agent_status !== 'running' && card.agent_status !== 'queued') {
       await requireRunner().startRun(cardId, { userId: input.userId });

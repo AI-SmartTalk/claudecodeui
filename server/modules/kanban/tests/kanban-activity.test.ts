@@ -153,6 +153,7 @@ test('overview: counts per column, running agents with their last step, favourit
     const [betaOverview, alphaOverview] = overview.projects;
     assert.equal(betaOverview.isStarred, true);
     assert.equal(alphaOverview.isStarred, false);
+    assert.equal(alphaOverview.autopilot, false);
     assert.deepEqual(alphaOverview.counts, { backlog: 0, todo: 1, in_progress: 1, ai_test: 1, review: 1, done: 0 });
     assert.equal(alphaOverview.total, 4);
     assert.deepEqual(alphaOverview.toTest.map((card) => [card.title, card.column]), [['AI checks', 'ai_test'], ['Review me', 'review']]);
@@ -208,5 +209,16 @@ test('routes: activity validates since/limit and overview answers', async () => 
     } finally {
       server.close();
     }
+  });
+});
+
+test('overview: the board\'s autopilot is reported per project (the galaxy\'s ships)', async () => {
+  await withProjects(({ alpha, beta }) => {
+    newCard(alpha, 'Queued');
+    newCard(beta, 'Idle');
+    kanbanDb.saveBoard(alpha, { autopilot: true });
+    const overview = kanbanActivityService.getOverview(null);
+    assert.equal(overview.projects.find((project) => project.projectId === alpha)!.autopilot, true);
+    assert.equal(overview.projects.find((project) => project.projectId === beta)!.autopilot, false);
   });
 });

@@ -57,6 +57,13 @@ type KanbanProjectToTestCard = {
   since: string | null;
 };
 
+type KanbanProjectScheduledCard = {
+  cardId: string;
+  title: string;
+  /** ISO-8601 instant the card goes to « À faire » on its own. */
+  scheduledAt: string;
+};
+
 type KanbanProjectOverview = {
   projectId: string;
   projectName: string;
@@ -69,6 +76,8 @@ type KanbanProjectOverview = {
   running: KanbanProjectRunningAgent[];
   /** Cards in « Test IA » then « À tester », for the galaxy's secondary row under « En cours ». */
   toTest: KanbanProjectToTestCard[];
+  /** Cards scheduled to go to « À faire », soonest first (the galaxy shows them discreetly). */
+  scheduled: KanbanProjectScheduledCard[];
   /** ISO-8601 instant of the last change on any card of the board; null for an empty board. */
   lastActivityAt: string | null;
   /** Events of the last `RECENT_WINDOW_DAYS` days: how busy the project is (the planet's size). */
@@ -258,6 +267,10 @@ export const kanbanActivityService = {
           .filter((card) => card.column_key === 'ai_test' || card.column_key === 'review')
           .sort((a, b) => Number(b.column_key === 'ai_test') - Number(a.column_key === 'ai_test'))
           .map((card) => ({ cardId: card.id, title: card.title, column: card.column_key as 'ai_test' | 'review', since: columnSinceOf(card) })),
+        scheduled: projectCards
+          .filter((card): card is typeof card & { scheduled_at: string } => Boolean(card.scheduled_at))
+          .sort((a, b) => a.scheduled_at.localeCompare(b.scheduled_at))
+          .map((card) => ({ cardId: card.id, title: card.title, scheduledAt: card.scheduled_at })),
         lastActivityAt: lastActivity ? sqliteDateToIso(lastActivity) : null,
         recentEventCount: recentCounts.get(project.id) ?? 0,
         lastSeenAt: userId === null ? null : projectVisitsDb.getLastSeenAt(userId, project.id),

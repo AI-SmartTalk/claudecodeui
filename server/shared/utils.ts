@@ -1366,3 +1366,17 @@ export function projectDisplayName(project: Pick<ProjectRepositoryRow, 'custom_p
     || project?.project_path.split(/[\\/]/).filter(Boolean).pop()
     || 'Projet';
 }
+
+// ---------------------------
+//----------------- KANBAN SCHEDULE FORMATTING UTILITIES ------------
+/**
+ * A scheduled instant as the user reads it, in the server's local time zone
+ * (the machine the user runs CloudCLI on): « jeudi 17 décembre 2026 à 02:00 ».
+ * Used by the Kanban scheduler's system comment and by the MCP tools, so the
+ * mascot can confirm the exact time it retained.
+ */
+export function formatScheduleTimeFr(date: Date): string {
+  const day = date.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+  const time = date.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+  return `${day} à ${time}`;
+}

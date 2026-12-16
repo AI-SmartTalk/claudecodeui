@@ -482,6 +482,18 @@
       "already": "Déjà dans {{target}} : rien à faire.",
       "conflicts": "Conflits sur {{files}} : l'agent s'en occupe.",
       "pushFailed": "Push échoué :"
+    },
+    "schedule": {
+      "action": "Planifier…",
+      "title": "Planifier",
+      "hint": "À l'heure dite, la carte passe dans « À faire » et son agent part : pratique quand le quota est libre la nuit.",
+      "midnight": "Ce soir minuit",
+      "night": "Cette nuit 2 h",
+      "custom": "Date et heure",
+      "save": "Planifier",
+      "cancel": "Annuler la planification",
+      "notice": "Planifiée : passe dans « À faire » à {{when}}.",
+      "badgeTitle": "Passe dans « À faire » toute seule à cette heure. Clique pour modifier ou annuler."
     }
   },
   "mascot": {

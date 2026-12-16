@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import {
   AlertTriangle,
   Bot,
+  CalendarClock,
   Download,
   ExternalLink,
   FlaskConical,
@@ -31,12 +32,13 @@ import type {
   LLMProvider,
   Project,
 } from '@/shared/types';
-import { formatRelativeTime } from '@/shared/utils';
+import { formatKanbanSchedule, formatRelativeTime } from '@/shared/utils';
 import { ImageLightbox, ProjectMarkdown, ProjectMediaPlayer } from '@/modules/chat';
 import { MascotCardBlock } from '@/modules/mascot';
 import KanbanAgentActivity from '@/modules/kanban/KanbanAgentActivity';
 import KanbanMergePanel from '@/modules/kanban/KanbanMergePanel';
 import KanbanModelSelect from '@/modules/kanban/KanbanModelSelect';
+import KanbanScheduleDialog from '@/modules/kanban/modals/KanbanScheduleDialog';
 
 /** Refresh rate of an open card, so the agent's reply shows up without reopening it. */
 const CARD_POLL_INTERVAL_MS = 3000;
@@ -244,7 +246,7 @@ export default function KanbanCardDialog({
   onChanged,
   onOpenSession,
 }: KanbanCardDialogProps) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   // The card as last read; null in "new card" mode and until the first read.
   const [card, setCard] = useState<KanbanCardDetails | null>(null);
   // The editable fields, separate from `card` so a poll does not overwrite what the user is typing.
@@ -265,6 +267,8 @@ export default function KanbanCardDialog({
   const [relaunchOnComment, setRelaunchOnComment] = useState(true);
   // The action in flight, to disable buttons and show a spinner on the right one.
   const [busyAction, setBusyAction] = useState<string | null>(null);
+  // Whether the « Planifier… » dialog is open over the card.
+  const [isScheduleOpen, setIsScheduleOpen] = useState(false);
   // The last action failure, shown at the top of the dialog.
   const [error, setError] = useState<string | null>(null);
   const cardFileInputRef = useRef<HTMLInputElement>(null);
@@ -568,6 +572,18 @@ export default function KanbanCardDialog({
           </div>
         )}
 
+        {card.scheduledAt && (
+          <div className="flex items-center gap-2 rounded-lg border border-sky-500/30 bg-sky-500/10 px-3 py-2 text-sm" data-testid="kanban-card-schedule">
+            <span aria-hidden>🕑</span>
+            <span className="min-w-0 flex-1">
+              {t('kanban.schedule.notice', { defaultValue: 'Scheduled: goes to "To do" at {{when}}.', when: formatKanbanSchedule(card.scheduledAt, i18n.language) })}
+            </span>
+            <button type="button" className="text-xs font-medium text-sky-700 hover:underline dark:text-sky-300" onClick={() => setIsScheduleOpen(true)}>
+              {t('kanban.edit', { defaultValue: 'Edit' })}
+            </button>
+          </div>
+        )}
+
         {isRunning ? (
           <KanbanAgentActivity source={{ cardId: card.id }} onOpenSession={onOpenSession} />
         ) : card.latestAgentReply && (card.column === 'review' || card.column === 'done') ? (
@@ -621,9 +637,24 @@ export default function KanbanCardDialog({
                   {t('kanban.markDone', { defaultValue: 'Validate → Done' })}
                 </Button>
               )}
+              <Button type="button" variant="outline" size="sm" onClick={() => setIsScheduleOpen(true)} disabled={isBusy}>
+                <CalendarClock /> {t('kanban.schedule.action', { defaultValue: 'Schedule…' })}
+              </Button>
             </>
           )}
         </div>
+
+        {isScheduleOpen && (
+          <KanbanScheduleDialog
+            card={card}
+            onSchedule={async (scheduledAt) => {
+              await readApiJson(await api.kanban.schedule(card.id, scheduledAt));
+              onChanged();
+              await loadCard();
+            }}
+            onClose={() => setIsScheduleOpen(false)}
+          />
+        )}
 
         {(card.column === 'review' || card.column === 'done' || card.mergeStatus !== null) && (
           <KanbanMergePanel

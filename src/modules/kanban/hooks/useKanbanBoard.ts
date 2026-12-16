@@ -127,6 +127,15 @@ export function useKanbanBoard(projectId: string | null, isVisible: boolean) {
     await refresh();
   }, [refresh]);
 
+  /** Schedules a card (ISO instant) or unschedules it (null), then re-reads the board; rejects with the server's message. */
+  const scheduleCard = useCallback(async (cardId: string, scheduledAt: string | null) => {
+    try {
+      await readApiJson(await api.kanban.schedule(cardId, scheduledAt));
+    } finally {
+      await refresh();
+    }
+  }, [refresh]);
+
   /** Queues every card of a column for the agent, one after the other. */
   const queueColumn = useCallback(async (column: KanbanColumnKey): Promise<number> => {
     if (!projectId) {
@@ -184,6 +193,7 @@ export function useKanbanBoard(projectId: string | null, isVisible: boolean) {
     refresh,
     moveCard,
     moveCards,
+    scheduleCard,
     queueColumn,
     setAutopilot,
     resumeBoard,

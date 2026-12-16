@@ -12,6 +12,7 @@ import { MascotGreeting, useMascotGreeting } from '@/modules/mascot';
 import KanbanAgentActivity from '@/modules/kanban/KanbanAgentActivity';
 import KanbanCardTile, { KANBAN_CARD_DRAG_TYPE } from '@/modules/kanban/KanbanCardTile';
 import KanbanCardDialog from '@/modules/kanban/modals/KanbanCardDialog';
+import KanbanScheduleDialog from '@/modules/kanban/modals/KanbanScheduleDialog';
 import KanbanConnectorDialog from '@/modules/kanban/modals/KanbanConnectorDialog';
 import KanbanPlanDialog from '@/modules/kanban/modals/KanbanPlanDialog';
 import KanbanReleasesDialog from '@/modules/kanban/modals/KanbanReleasesDialog';
@@ -72,6 +73,7 @@ export function KanbanPanel({ selectedProject, isVisible, board, onAskMascot, on
     refresh,
     moveCard,
     moveCards,
+    scheduleCard,
     queueColumn,
     setAutopilot,
     resumeBoard,
@@ -96,6 +98,9 @@ export function KanbanPanel({ selectedProject, isVisible, board, onAskMascot, on
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   // Feedback after queueing a column or syncing (counts, or why it failed).
   const [notice, setNotice] = useState<string | null>(null);
+  // The card whose « Planifier… » dialog is open; read from `cards` so a poll keeps it fresh.
+  const [scheduleCardId, setScheduleCardId] = useState<string | null>(null);
+  const scheduleTarget = scheduleCardId ? cards.find((card) => card.id === scheduleCardId) ?? null : null;
 
   const cardsByColumn = useMemo(() => {
     const grouped = new Map<KanbanColumnKey, KanbanCard[]>(KANBAN_COLUMN_ORDER.map((key) => [key, []]));
@@ -391,6 +396,7 @@ export function KanbanPanel({ selectedProject, isVisible, board, onAskMascot, on
                       mergeState={mergeStates[card.id] ?? null}
                       onOpen={() => setDialogTarget({ cardId: card.id })}
                       onMove={(target) => void moveCard(card.id, target)}
+                      onSchedule={() => setScheduleCardId(card.id)}
                       selectionMode={selectionMode}
                       selected={selectedIds.has(card.id)}
                       onToggleSelect={() => toggleSelected(card.id)}
@@ -457,6 +463,14 @@ export function KanbanPanel({ selectedProject, isVisible, board, onAskMascot, on
           onClose={() => { setDialogTarget(null); void refresh(); }}
           onChanged={() => void refresh()}
           onOpenSession={handleOpenSession}
+        />
+      )}
+
+      {scheduleTarget && (
+        <KanbanScheduleDialog
+          card={scheduleTarget}
+          onSchedule={(scheduledAt) => scheduleCard(scheduleTarget.id, scheduledAt)}
+          onClose={() => setScheduleCardId(null)}
         />
       )}
 

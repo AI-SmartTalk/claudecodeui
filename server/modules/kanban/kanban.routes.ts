@@ -121,6 +121,16 @@ function readUpdate(body: Record<string, unknown>): KanbanCardUpdateInput {
   return update;
 }
 
+/** A schedule instant: an ISO-8601 date with its offset (clients compute it in the user's time zone), or null to unschedule. */
+function readScheduledAt(value: unknown): Date | null {
+  if (value === null || value === undefined || value === '') return null;
+  const date = typeof value === 'string' ? new Date(value) : null;
+  if (!date || Number.isNaN(date.getTime())) {
+    throw invalid('scheduledAt must be an ISO-8601 date or null.');
+  }
+  return date;
+}
+
 /** The optional `since` query parameter: an ISO-8601 date, or null when absent. */
 function readSince(value: unknown): string | null {
   if (value === undefined || value === '') return null;
@@ -160,6 +170,7 @@ router.post(
       provider: body.provider === undefined ? 'claude' : readProvider(body.provider),
       model: readModel(body.model),
       attachments: readAttachments(body.attachments),
+      scheduledAt: readScheduledAt(body.scheduledAt),
     });
     res.status(201).json(createApiSuccessResponse(card));
   }),
@@ -395,6 +406,24 @@ router.patch(
   '/cards/:cardId',
   asyncHandler(async (req: Request, res: Response) => {
     res.json(createApiSuccessResponse(kanbanService.updateCard(readParam(req, 'cardId'), readUpdate(readBody(req)))));
+  }),
+);
+
+/** Schedules the card to go to « À faire » at `scheduledAt` (ISO-8601), or unschedules it with `null`. */
+router.put(
+  '/cards/:cardId/schedule',
+  asyncHandler(async (req: Request, res: Response) => {
+    const body = readBody(req);
+    if (!('scheduledAt' in body)) throw invalid('scheduledAt is required (null to unschedule).');
+    res.json(createApiSuccessResponse(kanbanService.scheduleCard(readParam(req, 'cardId'), readScheduledAt(body.scheduledAt))));
+  }),
+);
+
+/** Unschedules the card. */
+router.delete(
+  '/cards/:cardId/schedule',
+  asyncHandler(async (req: Request, res: Response) => {
+    res.json(createApiSuccessResponse(kanbanService.scheduleCard(readParam(req, 'cardId'), null)));
   }),
 );
 

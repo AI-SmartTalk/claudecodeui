@@ -7,6 +7,7 @@ import { kanbanDb, projectsDb, sessionsDb } from '@/modules/database/index.js';
 import { createJiraCloudConnector } from '@/modules/kanban/connectors/jira-cloud.connector.js';
 import { createKanbanAgentRunner, detectUsageLimit } from '@/modules/kanban/services/kanban-agent.service.js';
 import type { KanbanRunOutcome } from '@/modules/kanban/services/kanban-agent.service.js';
+import { startKanbanScheduler } from '@/modules/kanban/services/kanban-schedule.service.js';
 import { createKanbanMergeService } from '@/modules/kanban/services/kanban-merge.service.js';
 import { createKanbanSyncService } from '@/modules/kanban/services/kanban-sync.service.js';
 import { setKanbanAgentRunner, setKanbanRuntime } from '@/modules/kanban/services/kanban.service.js';
@@ -242,6 +243,8 @@ export async function initializeKanbanAgents(runtime: ProviderRuntimeGateway): P
   await runner.recover();
   // Autopilot boards pick up new "to do" cards and resume after a usage limit on their own.
   runner.startAutopilotLoop();
+  // Scheduled cards go to « À faire » at their time; overdue ones (server was down) go now.
+  startKanbanScheduler();
   // Pulls linked trackers now and every few minutes.
   sync.start();
 }

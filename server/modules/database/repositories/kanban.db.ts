@@ -47,6 +47,8 @@ export type KanbanCardRow = {
   merge_error: string | null;
   column_changed_at: string | null;
   merged_at: string | null;
+  /** ISO 8601 UTC time the scheduler moves the card to "to do"; null = not scheduled. */
+  scheduled_at: string | null;
   created_at: string;
   updated_at: string;
 };
@@ -122,7 +124,7 @@ export type KanbanCommentRow = {
 const CARD_COLUMNS =
   'id, project_id, title, description, column_key, position, provider, model, attachments, agent_status, agent_error, '
   + 'source, external_id, external_key, external_url, external_status, external_updated_at, external_meta, release_id, '
-  + 'work_branch, merge_target, merge_status, merge_error, column_changed_at, merged_at, created_at, updated_at';
+  + 'work_branch, merge_target, merge_status, merge_error, column_changed_at, merged_at, scheduled_at, created_at, updated_at';
 
 const BOARD_COLUMNS = 'project_id, autopilot, paused_until, pause_reason, merge_target, updated_at';
 
@@ -148,6 +150,7 @@ type KanbanCardPatch = Partial<{
   mergeTarget: string | null;
   mergeStatus: KanbanMergeStatus | null;
   mergeError: string | null;
+  scheduledAt: string | null;
 }>;
 
 const PATCH_COLUMN_BY_FIELD: Record<keyof KanbanCardPatch, string> = {
@@ -165,6 +168,7 @@ const PATCH_COLUMN_BY_FIELD: Record<keyof KanbanCardPatch, string> = {
   mergeTarget: 'merge_target',
   mergeStatus: 'merge_status',
   mergeError: 'merge_error',
+  scheduledAt: 'scheduled_at',
 };
 
 // kanbanDb: used by the Kanban module to persist project boards, the
@@ -197,6 +201,28 @@ export const kanbanDb = {
          ORDER BY updated_at ASC`,
       )
       .all(status) as KanbanCardRow[];
+  },
+
+  /** Scheduled cards whose time has come (`scheduled_at <= nowIso`), oldest first, across every project. */
+  listDueScheduledCards(nowIso: string): KanbanCardRow[] {
+    return getConnection()
+      .prepare(
+        `SELECT ${CARD_COLUMNS} FROM kanban_cards
+         WHERE scheduled_at IS NOT NULL AND scheduled_at <= ? AND release_id IS NULL
+         ORDER BY scheduled_at ASC`,
+      )
+      .all(nowIso) as KanbanCardRow[];
+  },
+
+  /**
+   * Clears a card's schedule only if it is still `expected`: the scheduler's
+   * claim, so a card rescheduled, unscheduled or deleted in the meantime is
+   * never fired, and two passes never fire the same card twice.
+   */
+  claimScheduledCard(cardId: string, expected: string): boolean {
+    return getConnection()
+      .prepare('UPDATE kanban_cards SET scheduled_at = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND scheduled_at = ?')
+      .run(cardId, expected).changes > 0;
   },
 
   /** The position just past the last card of a column, so a new card lands at the bottom. */

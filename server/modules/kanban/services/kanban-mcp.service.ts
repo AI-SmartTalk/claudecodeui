@@ -7,7 +7,7 @@ import type { KanbanCardRow, KanbanColumnKey } from '@/modules/database/index.js
 import { KANBAN_COLUMNS, kanbanService } from '@/modules/kanban/services/kanban.service.js';
 import { providerMcpService } from '@/modules/providers/index.js';
 import { getGlobalImageAssetsDir } from '@/shared/image-attachments.js';
-import { AppError, findApplicationRoot, getModuleDirectory } from '@/shared/utils.js';
+import { AppError, findApplicationRoot, formatScheduleTimeFr, getModuleDirectory } from '@/shared/utils.js';
 
 /** Name the tools are registered under in each agent's MCP config. */
 export const KANBAN_MCP_SERVER_NAME = 'cloudcli-kanban';
@@ -83,6 +83,59 @@ function readText(value: unknown): string | undefined {
   return typeof value === 'string' && value.trim() ? value : undefined;
 }
 
+function invalidSchedule(message: string): AppError {
+  return new AppError(message, { code: 'INVALID_REQUEST_BODY', statusCode: 400 });
+}
+
+/**
+ * The `scheduledAt` of a tool call, read so the model never has to know the
+ * current time or the time zone: `undefined` = leave the schedule alone;
+ * `null`, `''` or `none` = unschedule; `HH:MM` (or `2h`, `0h30`) = the next
+ * time that clock time comes, in the server's local time (« cette nuit à 2 h »,
+ * « à minuit »); `YYYY-MM-DD HH:MM` = that local date and time; a full ISO
+ * 8601 date with an offset is taken as is. An explicit date already past is
+ * refused rather than fired at once.
+ */
+function readScheduledAt(value: unknown, now: Date): Date | null | undefined {
+  if (value === undefined) return undefined;
+  if (value === null) return null;
+  if (typeof value !== 'string') throw invalidSchedule('scheduledAt must be a string or null.');
+  const text = value.trim();
+  if (!text || /^(none|null|cancel)$/i.test(text)) return null;
+
+  const clock = /^(\d{1,2})(?::|h)(\d{2})?$/i.exec(text);
+  if (clock) {
+    const hours = Number(clock[1]);
+    const minutes = Number(clock[2] ?? 0);
+    if (hours > 23 || minutes > 59) throw invalidSchedule(`Invalid time: ${text}.`);
+    const next = new Date(now.getFullYear(), now.getMonth(), now.getDate(), hours, minutes, 0, 0);
+    if (next.getTime() <= now.getTime()) next.setDate(next.getDate() + 1);
+    return next;
+  }
+
+  const local = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{1,2}):(\d{2})(?::\d{2})?$/.exec(text);
+  const date = local
+    ? new Date(Number(local[1]), Number(local[2]) - 1, Number(local[3]), Number(local[4]), Number(local[5]), 0, 0)
+    : new Date(text);
+  if (Number.isNaN(date.getTime())) {
+    throw invalidSchedule(`Invalid scheduledAt: ${text}. Use "HH:MM" (next occurrence), "YYYY-MM-DD HH:MM" (local time) or ISO 8601.`);
+  }
+  // A minute of slack: "now" said by the user is not "in the past".
+  if (date.getTime() < now.getTime() - 60_000) {
+    throw invalidSchedule(`${formatScheduleTimeFr(date)} is in the past (it is now ${formatScheduleTimeFr(now)}).`);
+  }
+  return date;
+}
+
+/** The schedule as the tool result reports it, so the mascot confirms the exact time retained. */
+function describeSchedule(card: KanbanCardRow, now: Date) {
+  return {
+    scheduledAt: card.scheduled_at,
+    scheduledAtLocal: card.scheduled_at ? formatScheduleTimeFr(new Date(card.scheduled_at)) : null,
+    now: formatScheduleTimeFr(now),
+  };
+}
+
 /** Proof files an agent may attach to one comment, and the largest one accepted. */
 const MAX_PROOF_FILES = 10;
 const MAX_PROOF_BYTES = 10 * 1024 * 1024;
@@ -156,6 +209,7 @@ function summarize(card: KanbanCardRow) {
     title: card.title,
     column: card.column_key,
     agentStatus: card.agent_status,
+    scheduledAt: card.scheduled_at,
     description: description.length > LIST_EXCERPT_LENGTH ? `${description.slice(0, LIST_EXCERPT_LENGTH)}…` : description,
   };
 }
@@ -198,6 +252,8 @@ export const kanbanMcpService = {
         if (!title) {
           throw new AppError('title is required.', { code: 'INVALID_REQUEST_BODY', statusCode: 400 });
         }
+        const now = new Date();
+        const scheduledAt = readScheduledAt(input.scheduledAt, now);
         const created = kanbanService.createCard(projectId, {
           title: title.trim().slice(0, 300),
           description: readText(input.description) ?? '',
@@ -205,18 +261,28 @@ export const kanbanMcpService = {
           provider: 'claude',
           model: readText(input.model)?.trim() ?? null,
           attachments: [],
+          scheduledAt: scheduledAt ?? null,
         });
         kanbanDb.addComment({ cardId: created.id, author: 'system', body: 'Carte créée par un agent.', delivered: true });
-        return { id: created.id, title: created.title, column: created.column };
+        const row = kanbanDb.getCard(created.id) as KanbanCardRow;
+        return { id: created.id, title: created.title, column: created.column, ...(row.scheduled_at ? describeSchedule(row, now) : {}) };
       }
       case 'kanban_update_card': {
         const card = findCard(projectId, input.card);
+        const now = new Date();
+        // Parsed first: a bad time must fail the call before anything changed.
+        const scheduledAt = readScheduledAt(input.scheduledAt, now);
         const updated = kanbanService.updateCard(card.id, {
           title: readText(input.title)?.trim().slice(0, 300),
           description: typeof input.description === 'string' ? input.description : undefined,
-          column: readColumn(input.column),
+          // "Schedule it for tonight" may come with column todo: the schedule moves it there, later.
+          column: scheduledAt && readColumn(input.column) === 'todo' ? undefined : readColumn(input.column),
         });
-        return summarize(kanbanDb.getCard(updated.id) as KanbanCardRow);
+        if (scheduledAt !== undefined) {
+          kanbanService.scheduleCard(updated.id, scheduledAt);
+        }
+        const row = kanbanDb.getCard(updated.id) as KanbanCardRow;
+        return scheduledAt === undefined ? summarize(row) : { ...summarize(row), ...describeSchedule(row, now) };
       }
       case 'kanban_comment': {
         const card = findCard(projectId, input.card);

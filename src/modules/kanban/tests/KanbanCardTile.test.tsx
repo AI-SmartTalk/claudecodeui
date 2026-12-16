@@ -21,7 +21,7 @@ describe('KanbanCardTile selection mode', () => {
   it('opens the card on click outside selection mode', () => {
     const onOpen = vi.fn();
     const onToggleSelect = vi.fn();
-    render(<KanbanCardTile card={card} mergeState={null} onOpen={onOpen} onMove={vi.fn()} selectionMode={false} selected={false} onToggleSelect={onToggleSelect} />);
+    render(<KanbanCardTile card={card} mergeState={null} onOpen={onOpen} onMove={vi.fn()} onSchedule={vi.fn()} selectionMode={false} selected={false} onToggleSelect={onToggleSelect} />);
     fireEvent.click(screen.getByText('Une carte'));
     expect(onOpen).toHaveBeenCalledOnce();
     expect(onToggleSelect).not.toHaveBeenCalled();
@@ -30,10 +30,30 @@ describe('KanbanCardTile selection mode', () => {
   it('toggles the card instead of opening it in selection mode', () => {
     const onOpen = vi.fn();
     const onToggleSelect = vi.fn();
-    render(<KanbanCardTile card={card} mergeState={null} onOpen={onOpen} onMove={vi.fn()} selectionMode selected onToggleSelect={onToggleSelect} />);
+    render(<KanbanCardTile card={card} mergeState={null} onOpen={onOpen} onMove={vi.fn()} onSchedule={vi.fn()} selectionMode selected onToggleSelect={onToggleSelect} />);
     fireEvent.click(screen.getByText('Une carte'));
     expect(onToggleSelect).toHaveBeenCalledOnce();
     expect(onOpen).not.toHaveBeenCalled();
     expect(screen.getByRole('button', { pressed: true })).toBeTruthy();
+  });
+});
+
+describe('KanbanCardTile schedule badge', () => {
+  it('shows when the card is scheduled and opens the schedule dialog without opening the card', () => {
+    const onOpen = vi.fn();
+    const onSchedule = vi.fn();
+    const scheduled = { ...card, column: 'backlog', scheduledAt: new Date(2026, 11, 18, 2, 0).toISOString() } as KanbanCard;
+    render(<KanbanCardTile card={scheduled} mergeState={null} onOpen={onOpen} onMove={vi.fn()} onSchedule={onSchedule} selectionMode={false} selected={false} onToggleSelect={vi.fn()} />);
+    const badge = screen.getByTestId('kanban-schedule-badge');
+    expect(badge.textContent).toContain('🕑');
+    expect(badge.textContent).toContain('2:00');
+    fireEvent.click(badge);
+    expect(onSchedule).toHaveBeenCalledOnce();
+    expect(onOpen).not.toHaveBeenCalled();
+  });
+
+  it('is absent when the card is not scheduled', () => {
+    render(<KanbanCardTile card={card} mergeState={null} onOpen={vi.fn()} onMove={vi.fn()} onSchedule={vi.fn()} selectionMode={false} selected={false} onToggleSelect={vi.fn()} />);
+    expect(screen.queryByTestId('kanban-schedule-badge')).toBeNull();
   });
 });

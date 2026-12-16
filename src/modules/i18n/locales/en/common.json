@@ -606,6 +606,18 @@
       "already": "Already in {{target}}: nothing to do.",
       "conflicts": "Conflicts on {{files}}: the agent is on it.",
       "pushFailed": "Push failed:"
+    },
+    "schedule": {
+      "action": "Schedule…",
+      "title": "Schedule",
+      "hint": "At that time the card goes to \"To do\" and its agent starts — handy when the quota is free at night.",
+      "midnight": "Tonight, midnight",
+      "night": "Tonight, 2 AM",
+      "custom": "Date and time",
+      "save": "Schedule",
+      "cancel": "Cancel the schedule",
+      "notice": "Scheduled: goes to \"To do\" at {{when}}.",
+      "badgeTitle": "Goes to \"To do\" on its own at this time. Click to change or cancel."
     }
   },
   "mascot": {

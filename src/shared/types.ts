@@ -1840,6 +1840,8 @@ export type KanbanCard = {
   mergeTarget: string | null;
   /** How that merge went; null when the card was never merged from the board. */
   mergeStatus: 'merged' | 'resolving' | 'failed' | null;
+  /** ISO instant the card goes to « À faire » on its own (then its agent starts); null = not scheduled. */
+  scheduledAt: string | null;
   createdAt: string;
   updatedAt: string;
 };

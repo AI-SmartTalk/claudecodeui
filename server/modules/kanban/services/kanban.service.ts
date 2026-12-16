@@ -16,7 +16,7 @@ import type { KanbanAgentRunner } from '@/modules/kanban/services/kanban-agent.s
 import type { KanbanMergeService } from '@/modules/kanban/services/kanban-merge.service.js';
 import type { KanbanSyncService } from '@/modules/kanban/services/kanban-sync.service.js';
 import type { KanbanCardMediaDto, KanbanMediaReference } from '@/shared/types.js';
-import { AppError, projectDisplayName } from '@/shared/utils.js';
+import { AppError, formatScheduleTimeFr, projectDisplayName } from '@/shared/utils.js';
 
 /** Board columns in display order; the only values `column` may take. */
 export const KANBAN_COLUMNS: KanbanColumnKey[] = ['backlog', 'todo', 'in_progress', 'ai_test', 'review', 'done'];
@@ -102,6 +102,8 @@ type KanbanCardDto = {
   mergeTarget: string | null;
   /** How that merge went; null when the card was never merged from the board. */
   mergeStatus: KanbanMergeStatus | null;
+  /** ISO 8601 instant the scheduler moves the card to « À faire »; null = not scheduled. */
+  scheduledAt: string | null;
   createdAt: string;
   updatedAt: string;
 };
@@ -255,6 +257,7 @@ function toCardDto(
     workBranch: row.work_branch,
     mergeTarget: row.merge_target,
     mergeStatus: row.merge_status,
+    scheduledAt: row.scheduled_at,
     createdAt: toIsoTimestamp(row.created_at),
     updatedAt: toIsoTimestamp(row.updated_at),
   };
@@ -330,6 +333,8 @@ export type KanbanCardCreateInput = {
   provider: string;
   model: string | null;
   attachments: unknown[];
+  /** When set, the card waits (out of « À faire ») and goes there on its own at this instant. */
+  scheduledAt?: Date | null;
 };
 
 /** Validated partial update of a card (parsed by the routes). */
@@ -467,15 +472,20 @@ export const kanbanService = {
 
   createCard(projectId: string, input: KanbanCardCreateInput): KanbanCardDto {
     requireProject(projectId);
+    // A scheduled card must not be picked before its time: it waits in the backlog.
+    const scheduled = Boolean(input.scheduledAt);
     const card = kanbanDb.createCard({
       projectId,
       title: input.title,
       description: input.description,
-      columnKey: input.column,
+      columnKey: scheduled && input.column === 'todo' ? 'backlog' : input.column,
       provider: input.provider,
       model: input.model,
       attachments: input.attachments,
     });
+    if (scheduled) {
+      return kanbanService.scheduleCard(card.id, input.scheduledAt as Date);
+    }
     if (card.column_key === 'todo') {
       agentRunner?.wake(projectId);
     }
@@ -505,6 +515,8 @@ export const kanbanService = {
       // Putting a failed card back in "to do" is asking for another try.
       agentStatus: movesColumn && input.column === 'todo' && card.agent_status === 'failed' ? 'idle' : undefined,
       agentError: movesColumn && input.column === 'todo' && card.agent_status === 'failed' ? null : undefined,
+      // A card moved by hand before its time is no longer scheduled: the user decided.
+      scheduledAt: movesColumn && card.scheduled_at ? null : undefined,
     }) as KanbanCardRow;
     if (movesColumn && syncService) {
       void syncService.onCardMoved(cardId, input.column as KanbanColumnKey);
@@ -513,6 +525,74 @@ export const kanbanService = {
       agentRunner?.wake(card.project_id);
     }
     return buildCardDto(updated);
+  },
+
+  /**
+   * Schedules a card to go to « À faire » at `at`, or unschedules it (`null`).
+   * A card waiting in « À faire » (or queued) is set back to the backlog, so
+   * neither the autopilot nor the queue starts it before its time. A time in
+   * the past fires on the scheduler's next pass.
+   */
+  scheduleCard(cardId: string, at: Date | null): KanbanCardDto {
+    const card = requireCard(cardId);
+    if (!at) {
+      return buildCardDto(kanbanDb.updateCard(cardId, { scheduledAt: null }) as KanbanCardRow);
+    }
+    if (card.agent_status === 'running') {
+      throw new AppError('L\'agent travaille sur cette carte : arrête-le avant de la planifier.', {
+        code: 'KANBAN_CARD_BUSY',
+        statusCode: 409,
+      });
+    }
+    const waiting = card.column_key === 'todo';
+    const updated = kanbanDb.updateCard(cardId, {
+      scheduledAt: at.toISOString(),
+      columnKey: waiting ? 'backlog' : undefined,
+      position: waiting ? kanbanDb.nextPosition(card.project_id, 'backlog') : undefined,
+      agentStatus: card.agent_status === 'queued' || card.agent_status === 'blocked' ? 'idle' : undefined,
+    }) as KanbanCardRow;
+    if (waiting && syncService) {
+      void syncService.onCardMoved(cardId, 'backlog');
+    }
+    return buildCardDto(updated);
+  },
+
+  /**
+   * Fires one due scheduled card: claims it (so a card rescheduled, moved by
+   * hand or deleted since the scheduler read it is skipped), moves it to
+   * « À faire » and queues its agent, which starts as soon as the board is
+   * free (one card at a time, after a usage-limit pause). Returns whether the
+   * card was fired. Consumed by the Kanban scheduler.
+   */
+  async fireScheduledCard(card: KanbanCardRow): Promise<boolean> {
+    if (!card.scheduled_at || !kanbanDb.claimScheduledCard(card.id, card.scheduled_at)) {
+      return false;
+    }
+    const current = kanbanDb.getCard(card.id);
+    if (!current || current.agent_status === 'running') {
+      return false;
+    }
+    if (current.column_key !== 'todo') {
+      kanbanDb.updateCard(card.id, {
+        columnKey: 'todo',
+        position: kanbanDb.nextPosition(current.project_id, 'todo'),
+        agentStatus: current.agent_status === 'failed' ? 'idle' : undefined,
+        agentError: current.agent_status === 'failed' ? null : undefined,
+      });
+      if (syncService) {
+        void syncService.onCardMoved(card.id, 'todo');
+      }
+    }
+    kanbanDb.addComment({
+      cardId: card.id,
+      author: 'system',
+      body: `Planification : carte passée en « À faire » (prévue le ${formatScheduleTimeFr(new Date(card.scheduled_at))}).`,
+      delivered: true,
+    });
+    if (agentRunner) {
+      await agentRunner.queueCards(current.project_id, { cardIds: [card.id] });
+    }
+    return true;
   },
 
   async deleteCard(cardId: string): Promise<void> {

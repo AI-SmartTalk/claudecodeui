@@ -34,6 +34,14 @@ const CARD_REF_SCHEMA = {
   description: 'Card id, or the ticket key of an imported card (e.g. SHOP-42).',
 };
 
+const SCHEDULED_AT_SCHEMA = {
+  type: ['string', 'null'],
+  description: 'Schedule the card: at that time it goes to "todo" on its own and its agent starts (when the usage quota is free, e.g. at night). '
+    + 'Give "HH:MM" for the next time that clock time comes in the user\'s local time ("tonight at 2" = "02:00", "at midnight" = "00:00"), '
+    + 'or "YYYY-MM-DD HH:MM" in local time for a given day ("tomorrow 2am" = tomorrow\'s date + " 02:00"), or ISO 8601 with offset. '
+    + 'null or "" cancels the schedule. Until then the card waits outside "todo". The result gives the exact time retained (scheduledAtLocal) and the current time (now).',
+};
+
 const tools: ToolDefinition[] = [
   {
     name: 'kanban_list_cards',
@@ -61,13 +69,14 @@ const tools: ToolDefinition[] = [
         description: { type: 'string', description: 'Markdown description of the work.' },
         column: COLUMN_SCHEMA,
         model: { type: 'string', description: 'Optional model the agent should use for this card (e.g. opus, sonnet). Omit for the default.' },
+        scheduledAt: SCHEDULED_AT_SCHEMA,
       },
       required: ['title', 'description'],
     },
   },
   {
     name: 'kanban_update_card',
-    description: 'Update a card: title, description or column. Moving a card linked to Jira also moves its ticket.',
+    description: 'Update a card: title, description, column or schedule (scheduledAt). Moving a card linked to Jira also moves its ticket. Moving a scheduled card by hand cancels its schedule.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -75,6 +84,7 @@ const tools: ToolDefinition[] = [
         title: { type: 'string' },
         description: { type: 'string' },
         column: COLUMN_SCHEMA,
+        scheduledAt: SCHEDULED_AT_SCHEMA,
       },
       required: ['card'],
     },

@@ -307,6 +307,10 @@ CREATE TABLE IF NOT EXISTS kanban_cards (
     -- these were tracked); they date the events of the "since your last visit" digest.
     column_changed_at DATETIME DEFAULT NULL,
     merged_at DATETIME DEFAULT NULL,
+    -- ISO 8601 UTC time at which the card goes to "to do" on its own (the
+    -- Kanban scheduler); NULL = not scheduled. Cleared when it fires or when
+    -- the card is moved by hand before then.
+    scheduled_at TEXT DEFAULT NULL,
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (project_id) REFERENCES projects(project_id) ON DELETE CASCADE

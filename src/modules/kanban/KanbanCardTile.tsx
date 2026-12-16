@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import {
   AlertTriangle,
   ArrowRight,
+  CalendarClock,
   Check,
   Clock,
   FlaskConical,
@@ -20,7 +21,7 @@ import { Mascot } from '@/modules/mascot';
 import { ActionMenu } from '@/shared/ui';
 import { KANBAN_COLUMN_LABELS, KANBAN_COLUMN_ORDER } from '@/shared/constants';
 import type { KanbanCard, KanbanCardMergeSummary, KanbanColumnKey, KanbanMergeState } from '@/shared/types';
-import { formatRelativeTime } from '@/shared/utils';
+import { formatKanbanSchedule, formatRelativeTime } from '@/shared/utils';
 
 /** Drag payload type, so dropping unrelated content (files, text) on a column is ignored. */
 export const KANBAN_CARD_DRAG_TYPE = 'application/x-cloudcli-kanban-card';
@@ -100,6 +101,8 @@ type KanbanCardTileProps = {
   mergeState: KanbanCardMergeSummary | null;
   onOpen: () => void;
   onMove: (column: KanbanColumnKey) => void;
+  /** Opens the « Planifier… » dialog for this card. */
+  onSchedule: () => void;
   /** True while the board is in multi-select mode: a click toggles the card instead of opening it. */
   selectionMode: boolean;
   selected: boolean;
@@ -107,7 +110,7 @@ type KanbanCardTileProps = {
 };
 
 /** Rendered by KanbanPanel for each card of a column. */
-export default function KanbanCardTile({ card, mergeState, onOpen, onMove, selectionMode, selected, onToggleSelect }: KanbanCardTileProps) {
+export default function KanbanCardTile({ card, mergeState, onOpen, onMove, onSchedule, selectionMode, selected, onToggleSelect }: KanbanCardTileProps) {
   const { t, i18n } = useTranslation();
   const columnLabel = (key: KanbanColumnKey) => t(`kanban.columns.${key}`, { defaultValue: KANBAN_COLUMN_LABELS[key] });
   const priorityColor = card.external?.priority ? PRIORITY_COLORS[card.external.priority.toLowerCase()] : undefined;
@@ -165,12 +168,22 @@ export default function KanbanCardTile({ card, mergeState, onOpen, onMove, selec
           portal
           triggerClassName="h-6 w-6 p-0"
           header={<div className="px-3 py-1.5 text-xs text-muted-foreground">{t('kanban.moveTo', { defaultValue: 'Move to' })}</div>}
-          items={KANBAN_COLUMN_ORDER.filter((key) => key !== card.column).map((key) => ({
-            key,
-            label: columnLabel(key),
-            icon: ArrowRight,
-            onSelect: () => onMove(key),
-          }))}
+          items={[
+            ...KANBAN_COLUMN_ORDER.filter((key) => key !== card.column).map((key) => ({
+              key,
+              label: columnLabel(key),
+              icon: ArrowRight,
+              onSelect: () => onMove(key),
+            })),
+            // A card whose agent is working cannot be scheduled (the server refuses it).
+            ...(card.agentStatus === 'running' ? [] : [{
+              key: 'schedule',
+              label: t('kanban.schedule.action', { defaultValue: 'Schedule…' }),
+              icon: CalendarClock,
+              onSelect: onSchedule,
+              showDividerBefore: true,
+            }]),
+          ]}
         />
       </div>
       )}
@@ -201,6 +214,19 @@ export default function KanbanCardTile({ card, mergeState, onOpen, onMove, selec
           </div>
           <div className="line-clamp-4 text-xs text-foreground/80">{plainPreview(card.latestAgentReply)}</div>
         </div>
+      )}
+
+      {card.scheduledAt && (
+        <button
+          type="button"
+          data-testid="kanban-schedule-badge"
+          onClick={(event) => { event.stopPropagation(); onSchedule(); }}
+          title={t('kanban.schedule.badgeTitle', { defaultValue: 'Goes to "To do" on its own at this time. Click to change or cancel.' })}
+          className="mt-2 inline-flex max-w-full items-center gap-1 rounded-md border border-sky-500/30 bg-sky-500/10 px-2 py-0.5 text-[11px] font-medium text-sky-700 hover:bg-sky-500/20 dark:text-sky-300"
+        >
+          <span aria-hidden>🕑</span>
+          <span className="truncate">{formatKanbanSchedule(card.scheduledAt, i18n.language)}</span>
+        </button>
       )}
 
       {mergeState && <MergeBadge merge={mergeState} />}

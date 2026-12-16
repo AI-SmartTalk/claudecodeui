@@ -489,6 +489,12 @@ const addKanbanEventDateColumns = (db: Database): void => {
   }
 };
 
+/** The time a planned card goes to "to do" on its own (added after the table shipped). */
+const addKanbanScheduledAtColumn = (db: Database): void => {
+  const cardColumns = getTableInfo(db, 'kanban_cards').map((column) => column.name);
+  addColumnToTableIfNotExists(db, 'kanban_cards', cardColumns, 'scheduled_at', 'TEXT DEFAULT NULL');
+};
+
 const ensureProjectsForSessionPaths = (db: Database): void => {
   if (!tableExists(db, 'sessions')) {
     return;
@@ -569,6 +575,9 @@ export const runMigrations = (db: Database) => {
     db.exec('CREATE INDEX IF NOT EXISTS idx_kanban_releases_project ON kanban_releases(project_id, created_at)');
     addKanbanMergeColumns(db);
     addKanbanEventDateColumns(db);
+    addKanbanScheduledAtColumn(db);
+    // The schedule poll looks for due cards on a timer.
+    db.exec('CREATE INDEX IF NOT EXISTS idx_kanban_cards_scheduled ON kanban_cards(scheduled_at) WHERE scheduled_at IS NOT NULL');
     db.exec(PROJECT_VISITS_TABLE_SCHEMA_SQL);
     db.exec(MASCOT_SESSIONS_TABLE_SCHEMA_SQL);
     db.exec('CREATE INDEX IF NOT EXISTS idx_mascot_sessions_session ON mascot_sessions(session_id)');

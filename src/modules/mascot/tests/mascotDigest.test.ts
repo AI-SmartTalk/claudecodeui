@@ -10,7 +10,7 @@ const settings: KanbanBoardSettings = { autopilot: false, pausedUntil: null, pau
 const card = (overrides: Partial<KanbanCard>): KanbanCard => ({
   id: 'c', projectId: 'p', title: 'Card', description: '', column: 'todo', position: 0, provider: 'claude', model: null,
   attachments: [], agentStatus: 'idle', agentError: null, sessions: [], activeSessionId: null, commentCount: 0, external: null,
-  latestAgentReply: null, workBranch: null, mergeTarget: null, mergeStatus: null,
+  latestAgentReply: null, workBranch: null, mergeTarget: null, mergeStatus: null, scheduledAt: null,
   createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z', ...overrides,
 });
 

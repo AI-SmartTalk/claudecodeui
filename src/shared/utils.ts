@@ -266,6 +266,26 @@ export const cacheDefaultModels = (models: DefaultModelMap): void => {
 
 // ---------------------------
 
+//----------------- KANBAN SCHEDULE ------------
+
+/**
+ * A card's scheduled instant as its badge shows it, in the user's local time:
+ * « 2 h · 18 déc. » in French, « 2:00 AM · Dec 18 » elsewhere. Used by the
+ * kanban card tile and the schedule dialog; returns '' for an unparsable input.
+ */
+export function formatKanbanSchedule(value: string | null | undefined, locale?: string): string {
+  if (!value) return '';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '';
+  const french = (locale ?? '').toLowerCase().startsWith('fr');
+  const minutes = date.getMinutes();
+  const time = french
+    ? `${date.getHours()} h${minutes ? ` ${String(minutes).padStart(2, '0')}` : ''}`
+    : date.toLocaleTimeString(locale, { hour: 'numeric', minute: '2-digit' });
+  const day = date.toLocaleDateString(locale, { day: 'numeric', month: 'short' });
+  return `${time} · ${day}`;
+}
+
 //----------------- RELATIVE TIME ------------
 
 /**

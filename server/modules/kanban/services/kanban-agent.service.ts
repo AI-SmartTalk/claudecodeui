@@ -1,5 +1,11 @@
 import { kanbanDb } from '@/modules/database/index.js';
-import type { KanbanBoardRow, KanbanCardRow, KanbanColumnKey, KanbanCommentRow } from '@/modules/database/index.js';
+import type {
+  KanbanBoardRow,
+  KanbanCardRow,
+  KanbanColumnKey,
+  KanbanCommentRow,
+  KanbanRunOrigin,
+} from '@/modules/database/index.js';
 import { AppError } from '@/shared/utils.js';
 
 /**
@@ -69,7 +75,41 @@ type StartRunOptions = {
    * stays in "AI check" while it runs and only reaches "to test" afterwards.
    */
   verification?: boolean;
+  /**
+   * Who asks for the run: `manual` (default: the user, the mascot, a route)
+   * runs right away in parallel with the project's other cards, within the
+   * board's cap; `autopilot` is the board's queue, one card at a time.
+   */
+  startedBy?: KanbanRunOrigin;
+  /**
+   * The run continues the card's previous one (its AI check, pending comments)
+   * or the caller already checked the cap: it keeps the card's origin and is
+   * never refused by the parallel cap, so finished work is not left stranded.
+   */
+  continuation?: boolean;
 };
+
+/** How many agents of one project may run at once when the board sets no cap. */
+const DEFAULT_MAX_PARALLEL_AGENTS = 4;
+
+/** Bounds of the cap a board may set (validated by the settings route). */
+export const MAX_PARALLEL_AGENTS_RANGE = { min: 1, max: 20 } as const;
+
+/**
+ * The board's effective cap on agents running at once. Consumed by the Kanban
+ * service (board settings DTO) and by the runner itself.
+ */
+export function maxParallelAgentsOf(board: KanbanBoardRow): number {
+  const cap = board.max_parallel_agents;
+  return typeof cap === 'number' && Number.isInteger(cap) && cap >= MAX_PARALLEL_AGENTS_RANGE.min
+    ? Math.min(cap, MAX_PARALLEL_AGENTS_RANGE.max)
+    : DEFAULT_MAX_PARALLEL_AGENTS;
+}
+
+/** Cards started by hand run in parallel; anything else (queue, autopilot, legacy NULL) is the queue's one card. */
+function isManualRun(card: KanbanCardRow): boolean {
+  return card.started_by === 'manual';
+}
 
 /** Columns where the agent is at work on a card: a run that ends badly sends the card back to "to do". */
 const WORKING_COLUMNS = new Set<KanbanColumnKey>(['in_progress', 'ai_test']);
@@ -346,8 +386,10 @@ function buildFollowUpPrompt(card: KanbanCardRow, comments: KanbanCommentRow[]):
  * every transition back from running is conditional on the card still being
  * running, so a stop or a newer run is never overwritten by a late settle.
  *
- * On an autopilot board the "to do" column is the work queue: whenever no
- * card of the project runs, the next one is started, top of the column first.
+ * On an autopilot board the "to do" column is the work queue: whenever none
+ * of the queue's cards runs, the next one is started, top of the column first.
+ * Cards started by hand (moved to "in progress", run button, mascot) run at
+ * once, in parallel with the queue and each other, up to the board's cap.
  * A usage limit pauses the board until the limit resets; the blocked card is
  * then resumed first, in its own conversation.
  */
@@ -471,7 +513,7 @@ export function createKanbanAgentRunner(dependencies: KanbanAgentDependencies) {
     // A comment written while the agent worked is answered right away, in the same conversation.
     if (kanbanDb.hasUndeliveredUserComments(cardId)) {
       try {
-        await startRun(cardId, { userId });
+        await startRun(cardId, { userId, startedBy: card.started_by ?? 'autopilot', continuation: true });
         return;
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
@@ -480,7 +522,13 @@ export function createKanbanAgentRunner(dependencies: KanbanAgentDependencies) {
     }
     if (doneColumn === 'ai_test') {
       try {
-        await startRun(cardId, { userId, prompt: buildVerificationPrompt(card), verification: true });
+        await startRun(cardId, {
+          userId,
+          prompt: buildVerificationPrompt(card),
+          verification: true,
+          startedBy: card.started_by ?? 'autopilot',
+          continuation: true,
+        });
         return;
       } catch (error) {
         // The self-check could not start: do not leave the card stuck, hand it over as it is.
@@ -520,6 +568,8 @@ export function createKanbanAgentRunner(dependencies: KanbanAgentDependencies) {
    * A run stopped on the provider's usage limit: the card goes back to the top
    * of "to do" as blocked, and the whole board pauses until the limit resets
    * (every other card would hit the same wall). The timer resumes it then.
+   * Agents already running on other cards are left alone: each one that hits
+   * the limit blocks its own card, and the pause only stops new starts.
    */
   function blockForUsageLimit(card: KanbanCardRow, sessionId: string, limit: { resetAt: string | null; message: string }): void {
     const blockedColumn = WORKING_COLUMNS.has(card.column_key) ? 'todo' as const : undefined;
@@ -570,6 +620,10 @@ export function createKanbanAgentRunner(dependencies: KanbanAgentDependencies) {
     if (!projectPath) {
       throw new AppError('Projet introuvable.', { code: 'PROJECT_NOT_FOUND', statusCode: 404 });
     }
+    const startedBy = options.startedBy ?? 'manual';
+    if (startedBy === 'manual' && !options.continuation) {
+      assertParallelCapacity(card.project_id, card.id);
+    }
 
     const { sessionId, isNew } = await resolveSession(card, projectPath, Boolean(options.newSession));
     if (dependencies.isSessionBusy(sessionId)) {
@@ -614,6 +668,7 @@ export function createKanbanAgentRunner(dependencies: KanbanAgentDependencies) {
       agentStatus: 'running',
       agentError: null,
       columnKey: runningColumn,
+      startedBy,
     }) as KanbanCardRow;
     notifyMove(cardId, card.column_key, runningColumn);
 
@@ -679,11 +734,46 @@ export function createKanbanAgentRunner(dependencies: KanbanAgentDependencies) {
     return kanbanDb.getCard(cardId) as KanbanCardRow;
   }
 
+  /** The project's cards whose agent is at work right now. */
+  function runningCards(projectId: string): KanbanCardRow[] {
+    return kanbanDb.listCards(projectId).filter((card) => card.agent_status === 'running');
+  }
+
   /**
-   * Starts the next queued card of a project when none of its cards is
-   * running. Queued cards run one at a time per project because they share
-   * one working copy: two agents editing the same files would trample each
-   * other.
+   * Refuses a manual start when the project already has as many agents at
+   * work as its board allows. Checked before a card is moved to "in progress"
+   * so a refused move leaves the card where it was.
+   */
+  function assertParallelCapacity(projectId: string, cardId: string): void {
+    const cap = maxParallelAgentsOf(kanbanDb.getBoard(projectId));
+    const others = runningCards(projectId).filter((card) => card.id !== cardId);
+    if (others.length >= cap) {
+      throw new AppError(
+        `Déjà ${others.length} agent${others.length > 1 ? 's' : ''} en cours sur ce projet (maximum ${cap} en parallèle). `
+        + 'Attends qu\'un agent finisse, arrêtes-en un, ou augmente la limite dans les réglages du tableau.',
+        { code: 'KANBAN_PARALLEL_LIMIT', statusCode: 409 },
+      );
+    }
+  }
+
+  /** Marks a card the pump could not start as failed, so the next one gets its turn. */
+  function failPumpedCard(card: KanbanCardRow, error: unknown): void {
+    const message = error instanceof Error ? error.message : String(error);
+    kanbanDb.updateCard(card.id, { agentStatus: 'failed', agentError: message });
+    kanbanDb.addComment({ cardId: card.id, author: 'system', body: `Échec de l'agent : ${message}`, delivered: true });
+  }
+
+  /**
+   * Advances a project's board. Two lanes share it:
+   *
+   * - Cards started by hand that a usage limit (or a restart) blocked are
+   *   resumed together, in parallel, as they were started.
+   * - The queue (blocked queue cards, queued cards, then on autopilot the top
+   *   of "to do") runs one card at a time: it waits while one of its own cards
+   *   runs, and ignores the cards started by hand.
+   *
+   * Nothing starts while the board is paused, nor beyond the board's cap on
+   * agents running at once.
    */
   async function pump(projectId: string): Promise<void> {
     if (pumping.has(projectId)) {
@@ -691,20 +781,37 @@ export function createKanbanAgentRunner(dependencies: KanbanAgentDependencies) {
     }
     pumping.add(projectId);
     try {
+      const board = kanbanDb.getBoard(projectId);
+      if (isBoardPaused(board, now())) {
+        return;
+      }
+      const cap = maxParallelAgentsOf(board);
+      const byPosition = (left: KanbanCardRow, right: KanbanCardRow) => left.position - right.position;
+
+      const blockedManual = kanbanDb.listCards(projectId)
+        .filter((card) => card.agent_status === 'blocked' && isManualRun(card))
+        .sort(byPosition);
+      for (const card of blockedManual) {
+        if (runningCards(projectId).length >= cap) {
+          return;
+        }
+        try {
+          await startRun(card.id, { userId: null, startedBy: 'manual', continuation: true });
+        } catch (error) {
+          failPumpedCard(card, error);
+        }
+      }
+
       for (;;) {
-        const board = kanbanDb.getBoard(projectId);
-        if (isBoardPaused(board, now())) {
-          return;
-        }
         const cards = kanbanDb.listCards(projectId);
-        if (cards.some((card) => card.agent_status === 'running')) {
+        const running = cards.filter((card) => card.agent_status === 'running');
+        if (running.some((card) => !isManualRun(card)) || running.length >= cap) {
           return;
         }
-        const first = (candidates: KanbanCardRow[]) => candidates
-          .sort((left, right) => left.position - right.position)[0];
+        const first = (candidates: KanbanCardRow[]) => candidates.sort(byPosition)[0];
         // Blocked cards were started first, so they finish first; then the
         // explicit queue; then, on autopilot, the next approved card.
-        const next = first(cards.filter((card) => card.agent_status === 'blocked'))
+        const next = first(cards.filter((card) => card.agent_status === 'blocked' && !isManualRun(card)))
           ?? first(cards.filter((card) => card.agent_status === 'queued'))
           ?? (board.autopilot
             ? first(cards.filter((card) => card.column_key === 'todo' && card.agent_status === 'idle'))
@@ -713,13 +820,11 @@ export function createKanbanAgentRunner(dependencies: KanbanAgentDependencies) {
           return;
         }
         try {
-          await startRun(next.id, { userId: null });
+          await startRun(next.id, { userId: null, startedBy: 'autopilot' });
           return;
         } catch (error) {
           // Mark it failed and try the one after it, rather than stalling the whole queue.
-          const message = error instanceof Error ? error.message : String(error);
-          kanbanDb.updateCard(next.id, { agentStatus: 'failed', agentError: message });
-          kanbanDb.addComment({ cardId: next.id, author: 'system', body: `Échec de l'agent : ${message}`, delivered: true });
+          failPumpedCard(next, error);
         }
       }
     } finally {
@@ -872,6 +977,7 @@ export function createKanbanAgentRunner(dependencies: KanbanAgentDependencies) {
 
   return {
     startRun,
+    assertParallelCapacity,
     stopRun,
     queueCards,
     recover,

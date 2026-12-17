@@ -159,7 +159,7 @@ test('a sync imports tickets into mapped columns and only moves them when Jira s
     assert.match(jira.calls.find((call) => call.path === '/rest/api/3/search/jql')!.auth ?? '', /^Basic /);
 
     // Nothing changed in Jira: nothing changes on the board, even after a local move.
-    kanbanService.updateCard(app1.id, { column: 'backlog' });
+    await kanbanService.updateCard(app1.id, { column: 'backlog' });
     await flush();
     issues[0].status = 'To Do';
     assert.deepEqual(await kanbanService.syncConnector(projectId), { created: 0, updated: 0, total: 2 });
@@ -187,7 +187,7 @@ test('moving a linked card transitions its ticket, and the agent reply is posted
     await kanbanService.syncConnector(projectId);
     const card = kanbanService.listBoard(projectId).cards[0];
 
-    kanbanService.updateCard(card.id, { column: 'review' });
+    await kanbanService.updateCard(card.id, { column: 'review' });
     await flush();
     const post = jira.calls.find((call) => call.method === 'POST' && call.path.endsWith('/transitions'));
     assert.deepEqual(post?.body, { transition: { id: '31' } });
@@ -209,7 +209,7 @@ test('pushes can be turned off, and a failed push is noted on the card instead o
     linkJira(projectId, { pushStatus: false });
     await kanbanService.syncConnector(projectId);
     const card = kanbanService.listBoard(projectId).cards[0];
-    kanbanService.updateCard(card.id, { column: 'done' });
+    await kanbanService.updateCard(card.id, { column: 'done' });
     await flush();
     assert.equal(jira.calls.some((call) => call.method === 'POST'), false);
 
@@ -268,7 +268,7 @@ test('ticket attachments are copied once into the upload store and given to the 
     await kanbanService.syncConnector(projectId);
     const card = kanbanService.listBoard(projectId).cards[0];
     const imported = card.attachments as Array<{ path: string; name: string; mimeType?: string }>;
-    kanbanService.updateCard(card.id, { attachments: [...imported, { path: '/assets/local.png', name: 'local.png' }] });
+    await kanbanService.updateCard(card.id, { attachments: [...imported, { path: '/assets/local.png', name: 'local.png' }] });
     assert.deepEqual(stored, [{ name: 'jira-a1-maquette_login.png', data: 'bytes-of-a1' }]);
     assert.equal(imported[0].path, '/assets/jira-a1-maquette_login.png');
     assert.equal(imported[0].mimeType, 'image/png');

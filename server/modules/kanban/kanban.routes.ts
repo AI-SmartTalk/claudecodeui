@@ -7,6 +7,7 @@ import {
   KANBAN_PROVIDERS,
   kanbanService,
 } from '@/modules/kanban/services/kanban.service.js';
+import { MAX_PARALLEL_AGENTS_RANGE } from '@/modules/kanban/services/kanban-agent.service.js';
 import { kanbanActivityService } from '@/modules/kanban/services/kanban-activity.service.js';
 import { kanbanDigestService } from '@/modules/kanban/services/kanban-digest.service.js';
 import type { KanbanCardUpdateInput } from '@/modules/kanban/services/kanban.service.js';
@@ -196,15 +197,27 @@ router.post(
   }),
 );
 
-/** Board settings: `autopilot` makes "to do" a queue the agent works through on its own. */
+/**
+ * Board settings: `autopilot` makes "to do" a queue the agent works through on
+ * its own; `maxParallelAgents` caps the project's agents running at once
+ * (cards moved to "in progress" by hand run in parallel), `null` = default.
+ */
 router.patch(
   '/projects/:projectId/settings',
   asyncHandler(async (req: Request, res: Response) => {
     const body = readBody(req);
-    const input: { autopilot?: boolean } = {};
+    const input: { autopilot?: boolean; maxParallelAgents?: number | null } = {};
     if ('autopilot' in body) {
       if (typeof body.autopilot !== 'boolean') throw invalid('autopilot must be a boolean.');
       input.autopilot = body.autopilot;
+    }
+    if ('maxParallelAgents' in body) {
+      const cap = body.maxParallelAgents;
+      const { min, max } = MAX_PARALLEL_AGENTS_RANGE;
+      if (cap !== null && (typeof cap !== 'number' || !Number.isInteger(cap) || cap < min || cap > max)) {
+        throw invalid(`maxParallelAgents must be an integer between ${min} and ${max}, or null.`);
+      }
+      input.maxParallelAgents = cap;
     }
     res.json(createApiSuccessResponse(await kanbanService.updateSettings(readParam(req, 'projectId'), input)));
   }),
@@ -405,7 +418,8 @@ router.get(
 router.patch(
   '/cards/:cardId',
   asyncHandler(async (req: Request, res: Response) => {
-    res.json(createApiSuccessResponse(kanbanService.updateCard(readParam(req, 'cardId'), readUpdate(readBody(req)))));
+    const card = await kanbanService.updateCard(readParam(req, 'cardId'), readUpdate(readBody(req)), { userId: readUserId(req) });
+    res.json(createApiSuccessResponse(card));
   }),
 );
 

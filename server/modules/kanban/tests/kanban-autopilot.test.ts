@@ -121,7 +121,7 @@ test('a card moved to "to do" on an autopilot board starts when the agent is fre
     const card = newCard(projectId, 'Approuvée plus tard', 'backlog');
     assert.equal(turns.length, 0);
 
-    kanbanService.updateCard(card.id, { column: 'todo' });
+    await kanbanService.updateCard(card.id, { column: 'todo' });
     await flush();
     assert.equal(turns.length, 1);
     assert.equal(kanbanService.getCard(card.id).agentStatus, 'running');
@@ -208,8 +208,8 @@ test('a failed card is skipped by autopilot, and dragging it back to "to do" ret
     await flush();
     assert.equal(turns.length, 2, 'the failed card is not retried on its own');
 
-    kanbanService.updateCard(failing.id, { column: 'backlog' });
-    kanbanService.updateCard(failing.id, { column: 'todo' });
+    await kanbanService.updateCard(failing.id, { column: 'backlog' });
+    await kanbanService.updateCard(failing.id, { column: 'todo' });
     await flush();
     assert.equal(turns.length, 3);
     assert.match(turns[2].input.content, /Échoue/);
@@ -249,7 +249,7 @@ test('closing a delivery takes the done cards off the board and lists them under
   await withIsolatedDatabase(async () => {
     const projectId = createProject();
     const done = newCard(projectId, 'Livrée');
-    kanbanService.updateCard(done.id, { column: 'done' });
+    await kanbanService.updateCard(done.id, { column: 'done' });
     newCard(projectId, 'Pas finie');
 
     const empty = projectsDb.createProjectPath('/workspace/empty').project;
@@ -352,7 +352,7 @@ test('feedback left "pending" on a card sent back to "to do" starts nothing and 
     // Autopilot off while the feedback is written: the comment alone must not start a run.
     await kanbanService.updateSettings(projectId, { autopilot: false });
     await kanbanService.addComment(card.id, { body: 'Le bouton est mal aligné', attachments: [], relaunch: false, pending: true, userId: null });
-    kanbanService.updateCard(card.id, { column: 'todo' });
+    await kanbanService.updateCard(card.id, { column: 'todo' });
     await flush();
     assert.equal(turns.length, 1, 'a pending comment starts no run');
     assert.equal(kanbanService.getCard(card.id).column, 'todo');

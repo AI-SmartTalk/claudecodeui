@@ -311,6 +311,12 @@ CREATE TABLE IF NOT EXISTS kanban_cards (
     -- Kanban scheduler); NULL = not scheduled. Cleared when it fires or when
     -- the card is moved by hand before then.
     scheduled_at TEXT DEFAULT NULL,
+    -- Who started the card's current (or last) run: \`manual\` (the user put
+    -- it in "in progress", pressed run, the mascot launched it: it runs in
+    -- parallel with the other cards) or \`autopilot\` (the board's queue,
+    -- which runs one card at a time). NULL = never run since this was tracked,
+    -- counted as the queue's.
+    started_by TEXT DEFAULT NULL,
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (project_id) REFERENCES projects(project_id) ON DELETE CASCADE
@@ -324,6 +330,8 @@ CREATE TABLE IF NOT EXISTS kanban_cards (
  * cards one at a time, on its own, and moves each finished one to "done".
  * \`paused_until\` is set when a run hit the provider's usage limit: no card
  * starts before that time, then the blocked cards are resumed. NULL = not paused.
+ * \`max_parallel_agents\` caps how many agents of the project may run at once
+ * (cards started by hand run in parallel); NULL = the default cap.
  */
 export const KANBAN_BOARDS_TABLE_SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS kanban_boards (
@@ -334,6 +342,7 @@ CREATE TABLE IF NOT EXISTS kanban_boards (
     -- The branch cards are merged into by default (last one picked); NULL =
     -- the repository's default branch.
     merge_target TEXT DEFAULT NULL,
+    max_parallel_agents INTEGER DEFAULT NULL,
     updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (project_id) REFERENCES projects(project_id) ON DELETE CASCADE
 );

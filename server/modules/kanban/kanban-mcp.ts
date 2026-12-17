@@ -76,7 +76,7 @@ const tools: ToolDefinition[] = [
   },
   {
     name: 'kanban_update_card',
-    description: 'Update a card: title, description, column or schedule (scheduledAt). Moving a card linked to Jira also moves its ticket. Moving a scheduled card by hand cancels its schedule.',
+    description: 'Update a card: title, description, column or schedule (scheduledAt). Moving a card to in_progress launches its agent right away, in parallel with the other cards in progress (refused with a clear message when the project already runs its maximum of parallel agents). Moving a card to todo leaves it to the autopilot queue (one card at a time). Moving a card linked to Jira also moves its ticket. Moving a scheduled card by hand cancels its schedule.',
     inputSchema: {
       type: 'object',
       properties: {

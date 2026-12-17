@@ -495,6 +495,14 @@ const addKanbanScheduledAtColumn = (db: Database): void => {
   addColumnToTableIfNotExists(db, 'kanban_cards', cardColumns, 'scheduled_at', 'TEXT DEFAULT NULL');
 };
 
+/** Who started a card's run, and the board's cap on parallel agents (added after both tables shipped). */
+const addKanbanParallelRunColumns = (db: Database): void => {
+  const cardColumns = getTableInfo(db, 'kanban_cards').map((column) => column.name);
+  addColumnToTableIfNotExists(db, 'kanban_cards', cardColumns, 'started_by', 'TEXT DEFAULT NULL');
+  const boardColumns = getTableInfo(db, 'kanban_boards').map((column) => column.name);
+  addColumnToTableIfNotExists(db, 'kanban_boards', boardColumns, 'max_parallel_agents', 'INTEGER DEFAULT NULL');
+};
+
 const ensureProjectsForSessionPaths = (db: Database): void => {
   if (!tableExists(db, 'sessions')) {
     return;
@@ -576,6 +584,7 @@ export const runMigrations = (db: Database) => {
     addKanbanMergeColumns(db);
     addKanbanEventDateColumns(db);
     addKanbanScheduledAtColumn(db);
+    addKanbanParallelRunColumns(db);
     // The schedule poll looks for due cards on a timer.
     db.exec('CREATE INDEX IF NOT EXISTS idx_kanban_cards_scheduled ON kanban_cards(scheduled_at) WHERE scheduled_at IS NOT NULL');
     db.exec(PROJECT_VISITS_TABLE_SCHEMA_SQL);

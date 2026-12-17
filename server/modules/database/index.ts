@@ -44,4 +44,5 @@ export type {
   KanbanExternalCardInput,
   KanbanMergeStatus,
   KanbanReleaseRow,
+  KanbanRunOrigin,
 } from './repositories/kanban.db.js';

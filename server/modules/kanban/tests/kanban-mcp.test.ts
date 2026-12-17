@@ -62,7 +62,7 @@ test('the tools create, find by ticket key, move and comment cards', async () =>
     const listed = kanbanMcpService.callTool('kanban_list_cards', { cwd: workspace, query: 'csv' }) as Array<{ id: string }>;
     assert.deepEqual(listed.map((card) => card.id), [created.id]);
 
-    const moved = kanbanMcpService.callTool('kanban_update_card', { cwd: workspace, card: 'shop-42', column: 'review' }) as { column: string };
+    const moved = (await kanbanMcpService.callTool('kanban_update_card', { cwd: workspace, card: 'shop-42', column: 'review' })) as { column: string };
     assert.equal(moved.column, 'review');
     kanbanMcpService.callTool('kanban_comment', { cwd: workspace, card: 'SHOP-42', body: 'Vu' });
     const card = kanbanMcpService.callTool('kanban_get_card', { cwd: workspace, card: 'SHOP-42' }) as { comments: Array<{ author: string; body: string }> };

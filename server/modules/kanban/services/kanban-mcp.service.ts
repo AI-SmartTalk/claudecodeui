@@ -222,7 +222,7 @@ export const kanbanMcpService = {
   /** Exposed for tests, which point it at a temporary store. */
   attachProofFiles,
 
-  /** Synchronous for board reads and edits; run/stop return a promise because they drive an agent. */
+  /** Synchronous for board reads; update/run/stop return a promise because they may drive an agent. */
   callTool(toolName: string, input: Record<string, unknown>): unknown {
     const cwd = typeof input.cwd === 'string' && input.cwd ? input.cwd : '';
     if (!cwd) {
@@ -272,17 +272,21 @@ export const kanbanMcpService = {
         const now = new Date();
         // Parsed first: a bad time must fail the call before anything changed.
         const scheduledAt = readScheduledAt(input.scheduledAt, now);
-        const updated = kanbanService.updateCard(card.id, {
-          title: readText(input.title)?.trim().slice(0, 300),
-          description: typeof input.description === 'string' ? input.description : undefined,
-          // "Schedule it for tonight" may come with column todo: the schedule moves it there, later.
-          column: scheduledAt && readColumn(input.column) === 'todo' ? undefined : readColumn(input.column),
-        });
-        if (scheduledAt !== undefined) {
-          kanbanService.scheduleCard(updated.id, scheduledAt);
-        }
-        const row = kanbanDb.getCard(updated.id) as KanbanCardRow;
-        return scheduledAt === undefined ? summarize(row) : { ...summarize(row), ...describeSchedule(row, now) };
+        // Moving a card to in_progress launches its agent, hence the promise.
+        const update = async () => {
+          const updated = await kanbanService.updateCard(card.id, {
+            title: readText(input.title)?.trim().slice(0, 300),
+            description: typeof input.description === 'string' ? input.description : undefined,
+            // "Schedule it for tonight" may come with column todo: the schedule moves it there, later.
+            column: scheduledAt && readColumn(input.column) === 'todo' ? undefined : readColumn(input.column),
+          });
+          if (scheduledAt !== undefined) {
+            kanbanService.scheduleCard(updated.id, scheduledAt);
+          }
+          const row = kanbanDb.getCard(updated.id) as KanbanCardRow;
+          return scheduledAt === undefined ? summarize(row) : { ...summarize(row), ...describeSchedule(row, now) };
+        };
+        return update();
       }
       case 'kanban_comment': {
         const card = findCard(projectId, input.card);

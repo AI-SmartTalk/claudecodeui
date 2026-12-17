@@ -117,7 +117,7 @@ test('a card moved by hand, unscheduled or deleted before its time is not fired'
     const deleted = newCard(projectId, 'Supprimée');
     for (const card of [moved, cancelled, deleted]) kanbanService.scheduleCard(card.id, inMinutes(5));
 
-    kanbanService.updateCard(moved.id, { column: 'review' });
+    await kanbanService.updateCard(moved.id, { column: 'review' });
     kanbanService.scheduleCard(cancelled.id, null);
     await kanbanService.deleteCard(deleted.id);
 
@@ -163,7 +163,7 @@ test('the MCP tools schedule with a clock time, a local date, and cancel; past d
     const projectId = projectsDb.createProjectPath(workspace)!.project!.project_id;
     const card = newCard(projectId, 'Par la mascotte');
 
-    const tonight = kanbanMcpService.callTool('kanban_update_card', { cwd: workspace, card: card.id, scheduledAt: '02:00', column: 'todo' }) as {
+    const tonight = (await kanbanMcpService.callTool('kanban_update_card', { cwd: workspace, card: card.id, scheduledAt: '02:00', column: 'todo' })) as {
       column: string; scheduledAt: string; scheduledAtLocal: string;
     };
     const at = new Date(tonight.scheduledAt);
@@ -176,7 +176,7 @@ test('the MCP tools schedule with a clock time, a local date, and cancel; past d
     const tomorrow = new Date();
     tomorrow.setDate(tomorrow.getDate() + 1);
     const day = `${tomorrow.getFullYear()}-${String(tomorrow.getMonth() + 1).padStart(2, '0')}-${String(tomorrow.getDate()).padStart(2, '0')}`;
-    const local = kanbanMcpService.callTool('kanban_update_card', { cwd: workspace, card: card.id, scheduledAt: `${day} 00:30` }) as { scheduledAt: string };
+    const local = (await kanbanMcpService.callTool('kanban_update_card', { cwd: workspace, card: card.id, scheduledAt: `${day} 00:30` })) as { scheduledAt: string };
     const localDate = new Date(local.scheduledAt);
     assert.equal(localDate.getDate(), tomorrow.getDate());
     assert.equal(localDate.getHours(), 0);
@@ -185,7 +185,7 @@ test('the MCP tools schedule with a clock time, a local date, and cancel; past d
     assert.throws(() => kanbanMcpService.callTool('kanban_update_card', { cwd: workspace, card: card.id, scheduledAt: '2020-01-01 02:00' }), /in the past/);
     assert.throws(() => kanbanMcpService.callTool('kanban_update_card', { cwd: workspace, card: card.id, scheduledAt: 'bientôt' }), /Invalid scheduledAt/);
 
-    const cancelled = kanbanMcpService.callTool('kanban_update_card', { cwd: workspace, card: card.id, scheduledAt: null }) as { scheduledAt: string | null };
+    const cancelled = (await kanbanMcpService.callTool('kanban_update_card', { cwd: workspace, card: card.id, scheduledAt: null })) as { scheduledAt: string | null };
     assert.equal(cancelled.scheduledAt, null);
 
     const created = kanbanMcpService.callTool('kanban_create_card', {

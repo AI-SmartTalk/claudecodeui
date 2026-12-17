@@ -10,7 +10,9 @@ import type {
   KanbanConnectorRow,
   KanbanMergeStatus,
   KanbanReleaseRow,
+  KanbanRunOrigin,
 } from '@/modules/database/index.js';
+import { maxParallelAgentsOf } from '@/modules/kanban/services/kanban-agent.service.js';
 import { resolveCardMedia } from '@/modules/kanban/services/kanban-media.service.js';
 import type { KanbanAgentRunner } from '@/modules/kanban/services/kanban-agent.service.js';
 import type { KanbanMergeService } from '@/modules/kanban/services/kanban-merge.service.js';
@@ -86,6 +88,8 @@ type KanbanCardDto = {
   attachments: unknown[];
   agentStatus: KanbanAgentStatus;
   agentError: string | null;
+  /** Who started the current (or last) run: `manual` runs in parallel, `autopilot` is the queue's; null = unknown. */
+  startedBy: KanbanRunOrigin | null;
   sessions: KanbanCardSessionDto[];
   /** The conversation a comment continues: the newest linked one that still exists. */
   activeSessionId: string | null;
@@ -115,6 +119,8 @@ type KanbanBoardSettingsDto = {
   /** Set while a usage limit pauses the board: no card starts before this ISO time. */
   pausedUntil: string | null;
   pauseReason: string | null;
+  /** How many of the project's agents may run at once (cards started by hand run in parallel). */
+  maxParallelAgents: number;
 };
 
 /** A closed delivery. */
@@ -198,6 +204,7 @@ function toBoardSettingsDto(row: KanbanBoardRow): KanbanBoardSettingsDto {
     autopilot: Boolean(row.autopilot),
     pausedUntil: paused ? row.paused_until : null,
     pauseReason: paused ? row.pause_reason : null,
+    maxParallelAgents: maxParallelAgentsOf(row),
   };
 }
 
@@ -246,6 +253,7 @@ function toCardDto(
     attachments: readJsonArray(row.attachments),
     agentStatus: row.agent_status,
     agentError: row.agent_error,
+    startedBy: row.started_by,
     sessions: sessionDtos,
     activeSessionId: active?.sessionId ?? null,
     commentCount,
@@ -406,9 +414,20 @@ export const kanbanService = {
     };
   },
 
-  /** Changes the board's settings; turning autopilot on starts the next approved card. */
-  async updateSettings(projectId: string, input: { autopilot?: boolean }): Promise<KanbanBoardSettingsDto> {
+  /**
+   * Changes the board's settings; turning autopilot on starts the next approved
+   * card. `maxParallelAgents` caps the project's agents running at once (`null`
+   * = the default cap); raising it lets blocked or queued cards start.
+   */
+  async updateSettings(
+    projectId: string,
+    input: { autopilot?: boolean; maxParallelAgents?: number | null },
+  ): Promise<KanbanBoardSettingsDto> {
     requireProject(projectId);
+    if (input.maxParallelAgents !== undefined) {
+      kanbanDb.saveBoard(projectId, { maxParallelAgents: input.maxParallelAgents });
+      agentRunner?.wake(projectId);
+    }
     if (input.autopilot !== undefined) {
       if (agentRunner) {
         await agentRunner.setAutopilot(projectId, input.autopilot);
@@ -492,7 +511,13 @@ export const kanbanService = {
     return buildCardDto(card);
   },
 
-  updateCard(cardId: string, input: KanbanCardUpdateInput): KanbanCardDto {
+  /**
+   * Edits a card. Moving it by hand to « En cours » launches its agent right
+   * away (unless one already runs), in parallel with the project's other
+   * cards: the move is refused, and the card stays put, when the board's cap
+   * on parallel agents is reached or the agent cannot start.
+   */
+  async updateCard(cardId: string, input: KanbanCardUpdateInput, context: { userId?: number | null } = {}): Promise<KanbanCardDto> {
     const card = requireCard(cardId);
     if (input.provider && input.provider !== card.provider && card.agent_status === 'running') {
       throw new AppError('Impossible de changer de fournisseur pendant que l\'agent travaille.', {
@@ -502,6 +527,10 @@ export const kanbanService = {
     }
     // A move without an explicit position lands at the bottom of the target column.
     const movesColumn = input.column !== undefined && input.column !== card.column_key;
+    const launchesAgent = movesColumn && input.column === 'in_progress' && card.agent_status !== 'running' && agentRunner !== null;
+    if (launchesAgent) {
+      requireRunner().assertParallelCapacity(card.project_id, card.id);
+    }
     const position = input.position ?? (movesColumn ? kanbanDb.nextPosition(card.project_id, input.column as KanbanColumnKey) : undefined);
     const updated = kanbanDb.updateCard(cardId, {
       title: input.title,
@@ -523,6 +552,19 @@ export const kanbanService = {
     }
     if (movesColumn && input.column === 'todo') {
       agentRunner?.wake(card.project_id);
+    }
+    if (launchesAgent) {
+      try {
+        await requireRunner().startRun(cardId, { userId: context.userId ?? null, startedBy: 'manual' });
+      } catch (error) {
+        // Not started: the card goes back where it was rather than sit in « En cours » with no agent.
+        kanbanDb.updateCard(cardId, { columnKey: card.column_key, position: card.position });
+        if (syncService) {
+          void syncService.onCardMoved(cardId, card.column_key);
+        }
+        throw error;
+      }
+      return buildCardDto(requireCard(cardId));
     }
     return buildCardDto(updated);
   },

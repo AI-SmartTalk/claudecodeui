@@ -294,7 +294,7 @@ test('moving a card to another column puts it at the bottom and deleting removes
     const b = kanbanService.createCard(projectId, {
       title: 'B', description: '', column: 'backlog', provider: 'claude', model: null, attachments: [],
     });
-    const moved = kanbanService.updateCard(b.id, { column: 'todo' });
+    const moved = await kanbanService.updateCard(b.id, { column: 'todo' });
     assert.ok(moved.position > a.position);
 
     kanbanDb.addComment({ cardId: b.id, author: 'user', body: 'x' });

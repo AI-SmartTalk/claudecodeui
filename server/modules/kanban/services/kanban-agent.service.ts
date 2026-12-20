@@ -20,6 +20,36 @@ export type KanbanRunOutcome = {
   usageLimit: { resetAt: string | null; message: string } | null;
 };
 
+/** Used by the Kanban runtime to classify provider events before advancing a card. */
+export function readKanbanRunOutcome(events: Array<{
+  kind: string; content?: unknown; text?: unknown; role?: string; exitCode?: number; aborted?: boolean;
+}>): KanbanRunOutcome {
+  const errors: string[] = [];
+  let finalReply: string | null = null;
+  let complete: (typeof events)[number] | undefined;
+  let sawError = false;
+  for (const event of events) {
+    if (event.kind === 'error') {
+      sawError = true;
+      const message = event.content ?? event.text;
+      if (typeof message === 'string' && message.trim()) errors.push(message.trim().slice(0, 2000));
+    } else if (event.kind === 'text' && event.role === 'assistant' && typeof event.content === 'string') {
+      finalReply = event.content;
+    } else if (event.kind === 'complete') {
+      complete = event;
+    }
+  }
+  // Resolving the provider promise is not proof of success. Abort, missing
+  // completion and error-only streams must never hand work over for testing.
+  const failed = sawError || !complete || complete.aborted === true || complete.exitCode !== 0;
+  return {
+    error: failed ? (errors.at(-1) ?? (complete?.aborted
+      ? 'Session interrompue avant la fin du travail.'
+      : "L'agent ne s'est pas terminé avec succès.")) : null,
+    usageLimit: detectUsageLimit({ errors, finalReply, failed }, new Date()),
+  };
+}
+
 /**
  * Everything the agent runner needs from the rest of the app, injected so the
  * card lifecycle can be tested without a provider, a socket or a transcript.
@@ -75,6 +105,8 @@ type StartRunOptions = {
    * stays in "AI check" while it runs and only reaches "to test" afterwards.
    */
   verification?: boolean;
+  /** Column before a manual move or the automatic AI check. */
+  previousColumn?: KanbanColumnKey;
   /**
    * Who asks for the run: `manual` (default: the user, the mascot, a route)
    * runs right away in parallel with the project's other cards, within the
@@ -111,7 +143,7 @@ function isManualRun(card: KanbanCardRow): boolean {
   return card.started_by === 'manual';
 }
 
-/** Columns where the agent is at work on a card: a run that ends badly sends the card back to "to do". */
+/** Columns where the agent is at work; a failed run restores its launch column. */
 const WORKING_COLUMNS = new Set<KanbanColumnKey>(['in_progress', 'ai_test']);
 
 /**
@@ -433,6 +465,7 @@ export function createKanbanAgentRunner(dependencies: KanbanAgentDependencies) {
     claimed: KanbanCommentRow[],
     result: { started: boolean; error: string | null },
     userId: number | null,
+    previousColumn: KanbanColumnKey,
   ): Promise<void> {
     const card = kanbanDb.getCard(cardId);
     if (!card) {
@@ -444,11 +477,12 @@ export function createKanbanAgentRunner(dependencies: KanbanAgentDependencies) {
       try {
         outcome = dependencies.readRunOutcome(sessionId);
       } catch {
-        // Unknown outcome: fall back to the turn's own result.
+        // An unreadable outcome cannot authorize a move to testing.
+        outcome.error = "Impossible de vérifier le résultat de la session.";
       }
     }
     if (outcome.usageLimit) {
-      blockForUsageLimit(card, sessionId, outcome.usageLimit);
+      blockForUsageLimit(card, sessionId, outcome.usageLimit, previousColumn);
       return;
     }
     if (result.started && !result.error && outcome.error) {
@@ -461,7 +495,7 @@ export function createKanbanAgentRunner(dependencies: KanbanAgentDependencies) {
         kanbanDb.releaseComments(claimed.map((comment) => comment.id));
       }
       const reason = result.error ?? 'L\'agent n\'a pas pu démarrer.';
-      const failedColumn = WORKING_COLUMNS.has(card.column_key) ? 'todo' as const : undefined;
+      const failedColumn = WORKING_COLUMNS.has(card.column_key) ? previousColumn : undefined;
       const transitioned = kanbanDb.transitionAgentStatus(cardId, 'running', {
         agentStatus: 'failed',
         agentError: reason,
@@ -526,16 +560,17 @@ export function createKanbanAgentRunner(dependencies: KanbanAgentDependencies) {
           userId,
           prompt: buildVerificationPrompt(card),
           verification: true,
+          previousColumn: card.column_key,
           startedBy: card.started_by ?? 'autopilot',
           continuation: true,
         });
         return;
       } catch (error) {
-        // The self-check could not start: do not leave the card stuck, hand it over as it is.
+        // A check that never started must not be presented as ready for testing.
         const message = error instanceof Error ? error.message : String(error);
         console.error('[Kanban] Could not start the AI check', { cardId, error: message });
-        if (kanbanDb.updateCard(cardId, { columnKey: 'review' })) {
-          notifyMove(cardId, 'ai_test', 'review');
+        if (kanbanDb.updateCard(cardId, { columnKey: card.column_key, agentStatus: 'failed', agentError: message })) {
+          notifyMove(cardId, 'ai_test', card.column_key);
         }
       }
     }
@@ -566,13 +601,13 @@ export function createKanbanAgentRunner(dependencies: KanbanAgentDependencies) {
 
   /**
    * A run stopped on the provider's usage limit: the card goes back to the top
-   * of "to do" as blocked, and the whole board pauses until the limit resets
+   * of its previous column as blocked, and the whole board pauses until the limit resets
    * (every other card would hit the same wall). The timer resumes it then.
    * Agents already running on other cards are left alone: each one that hits
    * the limit blocks its own card, and the pause only stops new starts.
    */
-  function blockForUsageLimit(card: KanbanCardRow, sessionId: string, limit: { resetAt: string | null; message: string }): void {
-    const blockedColumn = WORKING_COLUMNS.has(card.column_key) ? 'todo' as const : undefined;
+  function blockForUsageLimit(card: KanbanCardRow, sessionId: string, limit: { resetAt: string | null; message: string }, previousColumn: KanbanColumnKey): void {
+    const blockedColumn = WORKING_COLUMNS.has(card.column_key) ? previousColumn : undefined;
     const reason = `Limite d'usage du fournisseur atteinte : ${limit.message}`;
     const transitioned = kanbanDb.transitionAgentStatus(card.id, 'running', {
       agentStatus: 'blocked',
@@ -586,7 +621,7 @@ export function createKanbanAgentRunner(dependencies: KanbanAgentDependencies) {
     if (blockedColumn) {
       // Back at the top of the column: it is the next card to resume.
       const topPosition = Math.min(0, ...kanbanDb.listCards(card.project_id)
-        .filter((candidate) => candidate.column_key === 'todo' && candidate.id !== card.id)
+        .filter((candidate) => candidate.column_key === blockedColumn && candidate.id !== card.id)
         .map((candidate) => candidate.position)) - 1;
       kanbanDb.updateCard(card.id, { position: topPosition });
     }
@@ -672,7 +707,7 @@ export function createKanbanAgentRunner(dependencies: KanbanAgentDependencies) {
     }) as KanbanCardRow;
     notifyMove(cardId, card.column_key, runningColumn);
 
-    const turn = dependencies.runTurn({
+    const turn = Promise.resolve().then(() => dependencies.runTurn({
       sessionId,
       userId: options.userId,
       content: prompt,
@@ -684,14 +719,14 @@ export function createKanbanAgentRunner(dependencies: KanbanAgentDependencies) {
         attachments,
         sessionSummary: card.title,
       },
-    });
+    }));
 
     void turn
       .catch((error: unknown) => ({
         started: true,
         error: error instanceof Error ? error.message : String(error),
       }))
-      .then((result) => settle(cardId, sessionId, claimed, result, options.userId))
+      .then((result) => settle(cardId, sessionId, claimed, result, options.userId, options.previousColumn ?? card.column_key))
       .catch((error: unknown) => {
         const message = error instanceof Error ? error.message : String(error);
         console.error('[Kanban] Settling a card run failed', { cardId, error: message });

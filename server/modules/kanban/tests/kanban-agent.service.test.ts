@@ -5,7 +5,7 @@ import path from 'node:path';
 import test from 'node:test';
 
 import { closeConnection, initializeDatabase, kanbanDb, projectsDb, sessionsDb } from '@/modules/database/index.js';
-import { createKanbanAgentRunner } from '@/modules/kanban/services/kanban-agent.service.js';
+import { createKanbanAgentRunner, readKanbanRunOutcome } from '@/modules/kanban/services/kanban-agent.service.js';
 import type { KanbanAgentDependencies } from '@/modules/kanban/services/kanban-agent.service.js';
 import { kanbanService, setKanbanAgentRunner } from '@/modules/kanban/services/kanban.service.js';
 
@@ -142,7 +142,7 @@ test('finished work goes through the AI check before it reaches "to test"', asyn
   });
 });
 
-test('a failed AI check sends the card back to todo instead of "to test"', async () => {
+test('a failed AI check sends the card back to in progress instead of "to test"', async () => {
   await withIsolatedDatabase(async () => {
     const { dependencies, turns } = createFakeDependencies({ autoFinishAiCheck: false });
     setKanbanAgentRunner(createKanbanAgentRunner(dependencies));
@@ -157,7 +157,7 @@ test('a failed AI check sends the card back to todo instead of "to test"', async
     await flush();
 
     const failed = kanbanService.getCard(card.id);
-    assert.equal(failed.column, 'todo');
+    assert.equal(failed.column, 'in_progress');
     assert.equal(failed.agentStatus, 'failed');
   });
 });
@@ -302,5 +302,92 @@ test('moving a card to another column puts it at the bottom and deleting removes
     assert.equal(kanbanDb.getCard(b.id), null);
     assert.equal(kanbanDb.listComments(b.id).length, 0);
     assert.equal(kanbanService.listBoard(projectId).cards.length, 1);
+  });
+});
+
+for (const [label, events] of [
+  ['aborted session', [{ kind: 'complete', exitCode: 0, aborted: true }]],
+  ['provider error followed by zero exit', [{ kind: 'error', content: 'Provider unavailable' }, { kind: 'complete', exitCode: 0 }]],
+  ['empty provider error', [{ kind: 'error' }, { kind: 'complete', exitCode: 0 }]],
+  ['nonzero exit', [{ kind: 'complete', exitCode: 1 }]],
+  ['missing completion', [{ kind: 'text', role: 'assistant', content: 'Working…' }]],
+  ['missing exit status', [{ kind: 'complete' }]],
+] as const) {
+  test(`${label} rolls back instead of starting the AI check`, async () => {
+    await withIsolatedDatabase(async () => {
+      const { dependencies, turns } = createFakeDependencies({ autoFinishAiCheck: false });
+      dependencies.readRunOutcome = () => readKanbanRunOutcome([...events]);
+      setKanbanAgentRunner(createKanbanAgentRunner(dependencies));
+      const projectId = createProject();
+      const card = kanbanService.createCard(projectId, {
+        title: label, description: '', column: 'review', provider: 'codex', model: null, attachments: [],
+      });
+      await kanbanService.startRun(card.id, { userId: 1 });
+      turns[0].resolve({ started: true, error: null });
+      await flush();
+      const result = kanbanService.getCard(card.id);
+      assert.equal(result.column, 'review');
+      assert.equal(result.agentStatus, 'failed');
+      assert.ok(result.agentError);
+      assert.equal(turns.length, 1);
+    });
+  });
+}
+
+test('only explicit successful completion has no error', () => {
+  assert.deepEqual(readKanbanRunOutcome([{ kind: 'complete', exitCode: 0 }]), { error: null, usageLimit: null });
+});
+
+test('dragging a card to in progress preserves its original column on failure', async () => {
+  await withIsolatedDatabase(async () => {
+    const { dependencies, turns } = createFakeDependencies();
+    setKanbanAgentRunner(createKanbanAgentRunner(dependencies));
+    const card = kanbanService.createCard(createProject(), {
+      title: 'Drag failure', description: '', column: 'backlog', provider: 'claude', model: null, attachments: [],
+    });
+    await kanbanService.updateCard(card.id, { column: 'in_progress' });
+    turns[0].resolve({ started: true, error: 'Network error' });
+    await flush();
+    assert.equal(kanbanService.getCard(card.id).column, 'backlog');
+    assert.equal(kanbanService.getCard(card.id).agentError, 'Network error');
+  });
+});
+
+test('a verification that cannot start returns to in progress with an error', async () => {
+  await withIsolatedDatabase(async () => {
+    const { dependencies, turns } = createFakeDependencies();
+    setKanbanAgentRunner(createKanbanAgentRunner(dependencies));
+    const card = kanbanService.createCard(createProject(), {
+      title: 'Unavailable verification', description: '', column: 'todo', provider: 'claude', model: null, attachments: [],
+    });
+    await kanbanService.startRun(card.id, { userId: 1 });
+    dependencies.isSessionBusy = () => true;
+    turns[0].resolve({ started: true, error: null });
+    await flush();
+    const result = kanbanService.getCard(card.id);
+    assert.equal(result.column, 'in_progress');
+    assert.equal(result.agentStatus, 'failed');
+    assert.ok(result.agentError);
+  });
+});
+
+test('provider usage limits restore the launch column and keep the blocked indicator', async () => {
+  await withIsolatedDatabase(async () => {
+    const { dependencies, turns } = createFakeDependencies();
+    dependencies.readRunOutcome = () => readKanbanRunOutcome([
+      { kind: 'error', content: '429 Too Many Requests' },
+      { kind: 'complete', exitCode: 1 },
+    ]);
+    setKanbanAgentRunner(createKanbanAgentRunner(dependencies));
+    const card = kanbanService.createCard(createProject(), {
+      title: 'Usage limit', description: '', column: 'review', provider: 'codex', model: null, attachments: [],
+    });
+    await kanbanService.startRun(card.id, { userId: 1 });
+    turns[0].resolve({ started: true, error: null });
+    await flush();
+    const result = kanbanService.getCard(card.id);
+    assert.equal(result.column, 'review');
+    assert.equal(result.agentStatus, 'blocked');
+    assert.match(result.agentError ?? '', /429/);
   });
 });

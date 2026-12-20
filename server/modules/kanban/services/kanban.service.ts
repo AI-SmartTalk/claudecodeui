@@ -555,7 +555,7 @@ export const kanbanService = {
     }
     if (launchesAgent) {
       try {
-        await requireRunner().startRun(cardId, { userId: context.userId ?? null, startedBy: 'manual' });
+        await requireRunner().startRun(cardId, { userId: context.userId ?? null, startedBy: 'manual', previousColumn: card.column_key });
       } catch (error) {
         // Not started: the card goes back where it was rather than sit in « En cours » with no agent.
         kanbanDb.updateCard(cardId, { columnKey: card.column_key, position: card.position });

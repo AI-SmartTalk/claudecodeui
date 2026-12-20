@@ -5,7 +5,7 @@ import path from 'node:path';
 
 import { kanbanDb, projectsDb, sessionsDb } from '@/modules/database/index.js';
 import { createJiraCloudConnector } from '@/modules/kanban/connectors/jira-cloud.connector.js';
-import { createKanbanAgentRunner, detectUsageLimit } from '@/modules/kanban/services/kanban-agent.service.js';
+import { createKanbanAgentRunner, readKanbanRunOutcome } from '@/modules/kanban/services/kanban-agent.service.js';
 import type { KanbanRunOutcome } from '@/modules/kanban/services/kanban-agent.service.js';
 import { startKanbanScheduler } from '@/modules/kanban/services/kanban-schedule.service.js';
 import { createKanbanMergeService } from '@/modules/kanban/services/kanban-merge.service.js';
@@ -64,27 +64,7 @@ function readLiveActivity(sessionId: string) {
  * report a usage limit there, not by failing the turn's promise.
  */
 function readRunOutcome(sessionId: string): KanbanRunOutcome {
-  const events: NormalizedMessage[] = chatRunRegistry.replayEvents(sessionId, 0);
-  const errors: string[] = [];
-  let finalReply: string | null = null;
-  let complete: Record<string, unknown> | null = null;
-  for (const event of events) {
-    const record = event as unknown as Record<string, unknown>;
-    if (event.kind === 'error') {
-      const text = oneLine(record.content ?? record.text, 2000);
-      if (text) errors.push(text);
-    } else if (event.kind === 'text' && event.role === 'assistant' && typeof event.content === 'string' && event.content.trim()) {
-      finalReply = event.content;
-    } else if (event.kind === 'complete') {
-      complete = record;
-    }
-  }
-  const failed = complete !== null && complete.aborted !== true && typeof complete.exitCode === 'number' && complete.exitCode !== 0;
-  const usageLimit = detectUsageLimit({ errors, finalReply, failed }, new Date());
-  return {
-    error: failed ? (errors.at(-1) ?? 'L\'agent s\'est arrêté sur une erreur.') : null,
-    usageLimit,
-  };
+  return readKanbanRunOutcome(chatRunRegistry.replayEvents(sessionId, 0));
 }
 
 /** How many trailing transcript messages are read to find the agent's last reply. */

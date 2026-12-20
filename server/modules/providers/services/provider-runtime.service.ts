@@ -69,7 +69,13 @@ export function createProviderRuntimeService(
     writer: ProviderRuntimeWriter,
   ): Promise<unknown> => {
     const provider = dependencies.resolveProvider(providerName);
-    return provider.runtime.run(command, options, writer, createRuntimeContext(provider));
+    // Claude supports a system append natively. Other adapters receive the same
+    // server-owned persona and fresh board/card context on every turn in the prompt.
+    const context = typeof options.appendSystemPrompt === 'string' ? options.appendSystemPrompt.trim() : '';
+    const prompt = providerName !== 'claude' && context
+      ? `${context}\n\n## Message de l'utilisateur\n${command}`
+      : command;
+    return provider.runtime.run(prompt, options, writer, createRuntimeContext(provider));
   };
 
   return {

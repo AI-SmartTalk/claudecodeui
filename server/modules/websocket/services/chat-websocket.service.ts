@@ -311,12 +311,12 @@ async function dispatchRun(
   // Record what this turn runs with so reopening the session later restores the
   // same model and reasoning effort, and so the resume path has a
   // session-scoped model answer to use.
-  // A client-chosen model wins; otherwise the session's owner (the mascot) may
-  // name one, recorded too so the resume path does not fall back on an older choice.
+  // The mascot owns its model, including when a client still sends its old default.
+  // Ordinary conversations continue to honor the client selection.
   const clientModel = typeof clientOptions.model === 'string' && clientOptions.model.trim()
     ? clientOptions.model
     : null;
-  const turnModel = clientModel ?? sessionModelResolver?.(sessionId) ?? null;
+  const turnModel = sessionModelResolver?.(sessionId) ?? clientModel ?? null;
   if (turnModel) {
     providerModelsService.setSessionModel(provider, sessionId, turnModel);
   }

@@ -1,4 +1,12 @@
 {
+  "mascotModel": {
+    "title": "Mascot model",
+    "description": "Choose the mascot provider and model independently from your card agents.",
+    "provider": "Provider",
+    "model": "Model",
+    "saving": "Saving…",
+    "hint": "Saved automatically. Each provider keeps its own conversation. Connect your account in the settings below."
+  },
   "title": "Settings",
   "tabs": {
     "account": "Account",

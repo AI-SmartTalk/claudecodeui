@@ -589,6 +589,16 @@ export const runMigrations = (db: Database) => {
     db.exec('CREATE INDEX IF NOT EXISTS idx_kanban_cards_scheduled ON kanban_cards(scheduled_at) WHERE scheduled_at IS NOT NULL');
     db.exec(PROJECT_VISITS_TABLE_SCHEMA_SQL);
     db.exec(MASCOT_SESSIONS_TABLE_SCHEMA_SQL);
+    // Keep an independent hidden conversation per provider, preserving existing history.
+    const mascotColumns = db.prepare('PRAGMA table_info(mascot_sessions)').all() as { name: string; pk: number }[];
+    if (!mascotColumns.some((column) => column.name === 'provider' && column.pk > 0)) {
+      db.transaction(() => {
+        db.exec('ALTER TABLE mascot_sessions RENAME TO mascot_sessions_legacy');
+        db.exec(MASCOT_SESSIONS_TABLE_SCHEMA_SQL);
+        db.exec('INSERT INTO mascot_sessions SELECT * FROM mascot_sessions_legacy');
+        db.exec('DROP TABLE mascot_sessions_legacy');
+      })();
+    }
     db.exec('CREATE INDEX IF NOT EXISTS idx_mascot_sessions_session ON mascot_sessions(session_id)');
 
     db.exec('CREATE INDEX IF NOT EXISTS idx_session_ids_lookup ON sessions(session_id)');

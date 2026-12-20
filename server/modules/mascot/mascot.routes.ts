@@ -2,6 +2,7 @@ import express from 'express';
 import type { Request, Response } from 'express';
 
 import { mascotService } from '@/modules/mascot/services/mascot.service.js';
+import type { LLMProvider } from '@/shared/types.js';
 import { AppError, asyncHandler, createApiSuccessResponse } from '@/shared/utils.js';
 
 type AuthenticatedRequest = Request & { user?: { id?: number | string } };
@@ -56,7 +57,7 @@ router.get(
 router.get(
   '/model',
   asyncHandler(async (_req: Request, res: Response) => {
-    res.json(createApiSuccessResponse({ model: mascotService.getModel() }));
+    res.json(createApiSuccessResponse(mascotService.getSelection()));
   }),
 );
 
@@ -66,8 +67,12 @@ router.put(
   asyncHandler(async (req: Request, res: Response) => {
     const body = req.body && typeof req.body === 'object' ? req.body as Record<string, unknown> : {};
     if (typeof body.model !== 'string' || !body.model.trim()) throw invalid('model is required.');
-    const model = await mascotService.setModel(body.model);
-    res.json(createApiSuccessResponse({ model }));
+    const provider = body.provider ?? 'claude';
+    if (typeof provider !== 'string' || !['claude', 'codex', 'cursor', 'opencode'].includes(provider)) {
+      throw invalid('Unsupported provider.');
+    }
+    await mascotService.setModel(body.model, provider as LLMProvider);
+    res.json(createApiSuccessResponse(mascotService.getSelection()));
   }),
 );
 

@@ -18,6 +18,15 @@ import {
 /** Curated Codex catalog shipped as immutable CloudCLI defaults. */
 export const CODEX_PREDEFINED_MODELS: ProviderModelsDefinition = {
   OPTIONS: [
+    // Official model catalog, December 2026; actual access depends on the connected account.
+    ...[
+      { value: 'gpt-6.3-astra', label: 'GPT-6.3 Astra' },
+      { value: 'gpt-6.2-sol', label: 'GPT-6.2 Sol' },
+      { value: 'gpt-6.1-terra', label: 'GPT-6.1 Terra' },
+    ].map((model) => ({
+      ...model,
+      effort: { default: 'medium', values: ['low', 'medium', 'high', 'xhigh', 'max'].map((value) => ({ value })) },
+    })),
     {
       value: 'gpt-6-astra',
       label: 'GPT-6 Astra',
@@ -140,15 +149,41 @@ export const CODEX_PREDEFINED_MODELS: ProviderModelsDefinition = {
       },
     },
   ],
-  DEFAULT: 'gpt-5.6-sol',
+  DEFAULT: 'gpt-6-sol',
 };
 
 const CODEX_CONFIG_PATH = path.join(os.homedir(), '.codex', 'config.toml');
 
 /** Provider registry model adapter for Codex predefined models and active config. */
 export class CodexProviderModels implements IProviderModels {
+  constructor(private readonly cachePath = path.join(process.env.CODEX_HOME || path.join(os.homedir(), '.codex'), 'models_cache.json')) {}
+
   async getSupportedModels(): Promise<ProviderModelsDefinition> {
-    return CODEX_PREDEFINED_MODELS;
+    try {
+      const cache = JSON.parse(await readFile(this.cachePath, 'utf8'));
+      if (!Array.isArray(cache.models) || !cache.models.length) return CODEX_PREDEFINED_MODELS;
+      const availableIds = new Set(cache.models.map((raw: unknown) => readOptionalString(readObjectRecord(raw)?.slug)).filter(Boolean));
+      if (!availableIds.size) return CODEX_PREDEFINED_MODELS;
+      // A ChatGPT subscription can expose fewer models than the public API catalog.
+      // Keep known legacy choices only when the account cache still contains them.
+      const options = new Map(CODEX_PREDEFINED_MODELS.OPTIONS
+        .filter((option) => availableIds.has(option.value))
+        .map((option) => [option.value, option]));
+      for (const raw of cache.models) {
+        const model = readObjectRecord(raw);
+        const value = readOptionalString(model?.slug);
+        if (!value || model?.visibility !== 'list') continue;
+        // Refresh labels without replacing curated reasoning settings with unvalidated cache data.
+        options.set(value, { ...options.get(value), value, label: readOptionalString(model.display_name) || value });
+      }
+      if (!options.size) return CODEX_PREDEFINED_MODELS;
+      return {
+        DEFAULT: options.has(CODEX_PREDEFINED_MODELS.DEFAULT) ? CODEX_PREDEFINED_MODELS.DEFAULT : [...options.keys()][0],
+        OPTIONS: [...options.values()],
+      };
+    } catch {
+      return CODEX_PREDEFINED_MODELS;
+    }
   }
 
   async getCurrentActiveModel(): Promise<ProviderCurrentActiveModel> {

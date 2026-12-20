@@ -1,5 +1,7 @@
-import { useDefaultModelSettings } from '@/modules/settings/hooks/useDefaultModelSettings';
 import { useEffect, useMemo, useState } from 'react';
+
+import { MascotModelSettings } from '@/modules/settings/tabs/agents-settings/MascotModelSettings';
+import { useDefaultModelSettings } from '@/modules/settings/hooks/useDefaultModelSettings';
 
 import type { AgentCategory, AgentContextByProvider, AgentProvider, AgentSettingsProject, ClaudePermissionsState, CodexPermissionMode, CursorPermissionsState, ProviderAuthStatus } from '@/shared/types';
 import AgentCategoryContentSection from '@/modules/settings/tabs/agents-settings/sections/AgentCategoryContentSection';
@@ -85,6 +87,7 @@ export default function AgentsSettingsTab({
 
   return (
     <div className="-mx-4 -mb-4 -mt-2 flex min-h-[300px] min-w-0 flex-col overflow-hidden md:-mx-6 md:-mb-6 md:-mt-2 md:min-h-[500px]">
+      <MascotModelSettings modelCatalog={modelCatalog} loading={defaultModelLoading} />
       <AgentSelectorSection
         agents={visibleAgents}
         selectedAgent={selectedAgent}

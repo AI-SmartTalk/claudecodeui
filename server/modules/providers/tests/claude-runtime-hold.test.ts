@@ -27,13 +27,14 @@ const NATIVE_ID = 'native-hold-session';
 type Scripted = {
   emit: (message: Record<string, unknown>) => void;
   end: () => void;
+  flush: () => Promise<void>;
   released: () => boolean;
   stopped: string[];
 };
 
 /** A stand-in for the SDK query: yields what the test emits, and reads the held prompt to notice its release. */
 function createScriptedQuery(): { createQuery: NonNullable<ProviderRuntimeContext['createQuery']>; script: Scripted } {
-  const queue: Array<Record<string, unknown> | null> = [];
+  const queue: Array<Record<string, unknown> | (() => void) | null> = [];
   let wake: (() => void) | null = null;
   let released = false;
   const stopped: string[] = [];
@@ -41,6 +42,12 @@ function createScriptedQuery(): { createQuery: NonNullable<ProviderRuntimeContex
   const script: Scripted = {
     emit: (message) => { queue.push(message); wake?.(); },
     end: () => { queue.push(null); wake?.(); },
+    // A barrier in the scripted stream observes actual processing, not a 25ms guess.
+    flush: () => new Promise<void>((resolve, reject) => {
+      const timeout = setTimeout(() => reject(new Error('Scripted stream did not drain')), 5000);
+      queue.push(() => { clearTimeout(timeout); setImmediate(resolve); });
+      wake?.();
+    }),
     released: () => released,
     stopped,
   };
@@ -62,6 +69,7 @@ function createScriptedQuery(): { createQuery: NonNullable<ProviderRuntimeContex
         if (next === null || next === undefined) {
           return;
         }
+        if (typeof next === 'function') { next(); continue; }
         yield next;
       }
     })();
@@ -92,17 +100,15 @@ async function withRun(
     createQuery,
   };
 
+  const done = queryClaudeSDK('hello', { sessionId: SESSION_ID, cwd }, writer as never, context);
   try {
-    const done = queryClaudeSDK('hello', { sessionId: SESSION_ID, cwd }, writer as never, context);
     await runTest({ script, sent, done });
+  } finally {
     script.end();
     await done;
-  } finally {
     await rm(cwd, { recursive: true, force: true });
   }
 }
-
-const settle = () => new Promise((resolve) => { setTimeout(resolve, 25); });
 
 const init = () => ({ type: 'system', subtype: 'init', session_id: NATIVE_ID });
 const toolUse = (id: string, name: string, input: Record<string, unknown>) => ({
@@ -129,7 +135,7 @@ test('stopping the last outstanding task releases the held process', async () =>
     script.emit(taskStarted('wf1', 'toolu_wf', 'local_workflow'));
     script.emit(ack('toolu_wf', 'Workflow launched in background. Task ID: wf1', { status: 'async_launched', taskId: 'wf1', taskType: 'local_workflow' }));
     script.emit(result());
-    await settle();
+    await script.flush();
 
     // The turn is over for the client, the process is held for the workflow.
     assert.ok(sent.some((message) => message.kind === 'complete'));
@@ -141,7 +147,7 @@ test('stopping the last outstanding task releases the held process', async () =>
     assert.equal(await stopClaudeSDKTask(SESSION_ID, 'wf1'), true);
     assert.deepEqual(script.stopped, ['wf1']);
     script.emit(taskNotification('wf1', 'toolu_wf', 'stopped'));
-    await settle();
+    await script.flush();
 
     assert.deepEqual(listClaudeSDKBackgroundWork(), []);
     assert.equal(script.released(), true, 'the process is let go once nothing is outstanding');
@@ -156,16 +162,16 @@ test('a task that reported completed keeps the hold for the turn that relays its
     script.emit(taskStarted('wf1', 'toolu_wf', 'local_workflow'));
     script.emit(ack('toolu_wf', 'Workflow launched in background. Task ID: wf1', { status: 'async_launched', taskId: 'wf1', taskType: 'local_workflow' }));
     script.emit(result());
-    await settle();
+    await script.flush();
 
     // Completed, unlike stopped, is followed by a turn the CLI pushes to relay
     // the result; closing stdin at the notification would cut it short.
     script.emit(taskNotification('wf1', 'toolu_wf', 'completed'));
-    await settle();
+    await script.flush();
     assert.equal(script.released(), false);
 
     script.emit(result());
-    await settle();
+    await script.flush();
     assert.equal(script.released(), true, 'the follow-up turn\'s result ends the hold');
   });
 });
@@ -181,7 +187,7 @@ test('an agent that ran in the foreground and settled before the result does not
     script.emit(taskNotification('a1', 'toolu_agent', 'completed'));
     script.emit(ack('toolu_agent', 'FOUR', { status: 'completed', agentId: 'a1' }));
     script.emit(result());
-    await settle();
+    await script.flush();
 
     assert.deepEqual(listClaudeSDKBackgroundWork(), []);
     assert.equal(script.released(), true, 'nothing is outstanding, so nothing to hold for');
@@ -194,7 +200,7 @@ test('a turn whose tool emits no task events still holds on the static rule', as
     script.emit(toolUse('toolu_monitor', 'Monitor', { command: 'tail -f x', description: 'watch', timeout_ms: 1000 }));
     script.emit(ack('toolu_monitor', 'Monitor started', {}));
     script.emit(result());
-    await settle();
+    await script.flush();
 
     assert.equal(script.released(), false, 'Monitor reports no task, so the launch rule decides');
   });

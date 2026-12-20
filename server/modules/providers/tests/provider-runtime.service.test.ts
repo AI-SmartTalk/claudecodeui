@@ -136,3 +136,20 @@ test('routes permission decisions through provider-owned runtime capabilities', 
     { requestId: 'request-1', sessionId: 'session-1' },
   ]);
 });
+
+test('mascot persona reaches non-Claude providers every turn while Claude retains its native system append', async () => {
+  for (const id of ['claude', 'codex', 'cursor', 'opencode'] as const) {
+    let received = '';
+    const runtime = createRuntime({ async run(command) { received = command; } });
+    const service = createService([createProvider(id, runtime)]);
+    await service.run(id, 'Bonjour', { appendSystemPrompt: 'Tu es la mascotte. Carte actuelle : Export.' }, {} as never);
+    if (id === 'claude') assert.equal(received, 'Bonjour');
+    else {
+      assert.match(received, /Tu es la mascotte/);
+      assert.match(received, /Carte actuelle : Export/);
+      assert.ok(received.endsWith('Bonjour'));
+    }
+    await service.run(id, 'Conversation normale', {}, {} as never);
+    assert.equal(received, 'Conversation normale');
+  }
+});

@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import test from 'node:test';
+import { mkdtemp, writeFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 
-import { CODEX_PREDEFINED_MODELS } from '@/modules/providers/list/codex/codex-models.provider.js';
+import { CODEX_PREDEFINED_MODELS, CodexProviderModels } from '@/modules/providers/list/codex/codex-models.provider.js';
 
 const require = createRequire(import.meta.url);
 
@@ -34,4 +37,35 @@ test('bundles a Codex CLI new enough to know the GPT-6 Sol and Luna models', () 
   const { version } = require('@openai/codex/package.json') as { version: string };
   const [major, minor] = version.split('.').map(Number);
   assert.ok(major > 0 || minor >= 155, `bundled @openai/codex ${version} predates 0.155.0`);
+});
+
+test('includes the December 2026 models without losing saved legacy choices', () => {
+  for (const id of ['gpt-6.3-astra', 'gpt-6.2-sol', 'gpt-6.1-terra', 'gpt-6-luna', 'gpt-5.6-terra']) {
+    assert.ok(findCodexModel(id), `Missing ${id}`);
+  }
+  assert.equal(CODEX_PREDEFINED_MODELS.DEFAULT, 'gpt-6-sol');
+});
+
+
+test('adds listed Codex cache models and tolerates a missing or malformed cache', async () => {
+  const directory = await mkdtemp(path.join(tmpdir(), 'codex-models-'));
+  const cachePath = path.join(directory, 'models_cache.json');
+  const models = new CodexProviderModels(cachePath);
+  try {
+    assert.deepEqual(await models.getSupportedModels(), CODEX_PREDEFINED_MODELS);
+    await writeFile(cachePath, JSON.stringify({ models: [
+      { slug: 'future-model', display_name: 'Future model', visibility: 'list' },
+      { slug: 'internal-model', visibility: 'hide' },
+      { slug: 'gpt-6-luna', display_name: 'GPT-6 Luna', visibility: 'list' },
+      null,
+    ] }));
+    const catalog = await models.getSupportedModels();
+    assert.equal(catalog.OPTIONS.find((option) => option.value === 'future-model')?.label, 'Future model');
+    assert.ok(!catalog.OPTIONS.some((option) => option.value === 'internal-model'));
+    assert.ok(!catalog.OPTIONS.some((option) => option.value === 'gpt-6.3-astra'), 'public API models unavailable to this account stay out of its picker');
+    assert.ok(catalog.OPTIONS.some((option) => option.value === catalog.DEFAULT));
+    assert.equal(catalog.OPTIONS.filter((option) => option.value === 'gpt-6-luna').length, 1);
+    await writeFile(cachePath, 'invalid json');
+    assert.deepEqual(await models.getSupportedModels(), CODEX_PREDEFINED_MODELS);
+  } finally { await rm(directory, { recursive: true, force: true }); }
 });

@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 
-import { closeConnection, initializeDatabase, kanbanDb, projectsDb, sessionsDb } from '@/modules/database/index.js';
+import { appConfigDb, closeConnection, getConnection, initializeDatabase, kanbanDb, projectsDb, sessionsDb } from '@/modules/database/index.js';
 import { mascotService } from '@/modules/mascot/services/mascot.service.js';
 import { sessionsService } from '@/modules/providers/index.js';
 
@@ -121,5 +121,65 @@ test('mascot sessions run on the mascot model, Opus by default; other sessions a
 
     await assert.rejects(() => mascotService.setModel('gpt-9'), /indisponible/);
     assert.equal(mascotService.getModel(), 'sonnet');
+  });
+});
+
+test('provider changes preserve hidden histories and use the selected model for project and card sessions', async () => {
+  await withIsolatedDatabase(async (workspace) => {
+    const projectId = projectsDb.createProjectPath(workspace)!.project!.project_id;
+    const card = kanbanDb.createCard({ projectId, title: 'Carte', description: '', columnKey: 'todo', provider: 'claude', model: null, attachments: [] } as never);
+    const claude = mascotService.ensureSession(1, projectId, null);
+    sessionsDb.setSessionModel(claude.sessionId, 'opus');
+    await mascotService.setModel('gpt-6-luna', 'codex');
+    const codex = mascotService.ensureSession(1, projectId, null);
+    const cardCodex = mascotService.ensureSession(1, projectId, card.id);
+    assert.equal(codex.provider, 'codex');
+    assert.equal(sessionsDb.getSessionById(codex.sessionId)?.model, 'gpt-6-luna');
+    assert.notEqual(codex.sessionId, claude.sessionId);
+    assert.equal(mascotService.resolveSessionModel(codex.sessionId), 'gpt-6-luna');
+    assert.equal(mascotService.resolveSessionModel(cardCodex.sessionId), 'gpt-6-luna');
+    assert.equal(mascotService.resolveSessionModel(claude.sessionId), 'opus');
+    assert.match(mascotService.buildSystemPrompt(cardCodex.sessionId)!, /Carte en cours/);
+    assert.deepEqual(sessionsDb.getSessionsByProjectPath(workspace), []);
+    await assert.rejects(() => mascotService.setModel('opus', 'codex'), /indisponible/);
+    assert.deepEqual(mascotService.getSelection(), { provider: 'codex', model: 'gpt-6-luna' });
+    await mascotService.setModel('sonnet', 'claude');
+    assert.equal(mascotService.ensureSession(1, projectId, null).sessionId, claude.sessionId);
+    await mascotService.setModel('gpt-6-astra', 'codex');
+    assert.equal(mascotService.ensureSession(1, projectId, null).sessionId, codex.sessionId);
+    assert.equal(mascotService.resolveSessionModel(codex.sessionId), 'gpt-6-astra');
+  });
+});
+
+
+test('legacy model preference remains Claude and malformed new preferences fall back safely', async () => {
+  await withIsolatedDatabase(async () => {
+    appConfigDb.set('mascot_model', 'haiku');
+    assert.deepEqual(mascotService.getSelection(), { provider: 'claude', model: 'haiku' });
+    appConfigDb.set('mascot_selection', '{broken');
+    assert.deepEqual(mascotService.getSelection(), { provider: 'claude', model: 'haiku' });
+  });
+});
+
+
+test('migrates the old single-provider mascot mapping without losing its session', async () => {
+  await withIsolatedDatabase(async (workspace) => {
+    const projectId = projectsDb.createProjectPath(workspace)!.project!.project_id;
+    const first = mascotService.ensureSession(1, projectId, null);
+    const db = getConnection();
+    db.exec(`ALTER TABLE mascot_sessions RENAME TO mascot_sessions_new;
+      CREATE TABLE mascot_sessions (
+        user_id INTEGER NOT NULL, project_id TEXT NOT NULL, card_id TEXT DEFAULT NULL,
+        card_key TEXT NOT NULL DEFAULT '', session_id TEXT NOT NULL, provider TEXT NOT NULL,
+        created_at DATETIME DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY (user_id, project_id, card_key));
+      INSERT INTO mascot_sessions SELECT * FROM mascot_sessions_new;
+      DROP TABLE mascot_sessions_new;`);
+    await initializeDatabase();
+    assert.equal(mascotService.ensureSession(1, projectId, null).sessionId, first.sessionId);
+    await mascotService.setModel('gpt-6-luna', 'codex');
+    const second = mascotService.ensureSession(1, projectId, null);
+    assert.notEqual(second.sessionId, first.sessionId);
+    assert.equal(sessionsDb.getSessionById(first.sessionId)?.provider, 'claude');
+    assert.deepEqual(sessionsDb.getSessionsByProjectPath(workspace), []);
   });
 });

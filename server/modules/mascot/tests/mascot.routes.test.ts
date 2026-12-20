@@ -56,11 +56,22 @@ test('POST is idempotent, GET never creates, and bad input is refused', async ()
     const put = (body: unknown) => fetch(modelUrl, {
       method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
     });
-    assert.deepEqual(((await (await fetch(modelUrl)).json()) as { data: unknown }).data, { model: 'opus' });
+    assert.deepEqual(((await (await fetch(modelUrl)).json()) as { data: unknown }).data, { provider: 'claude', model: 'opus' });
     assert.equal((await put({ model: 'sonnet' })).status, 200);
-    assert.deepEqual(((await (await fetch(modelUrl)).json()) as { data: unknown }).data, { model: 'sonnet' });
+    assert.deepEqual(((await (await fetch(modelUrl)).json()) as { data: unknown }).data, { provider: 'claude', model: 'sonnet' });
     assert.equal((await put({ model: 'gpt-9' })).status, 400);
     assert.equal((await put({})).status, 400);
+    assert.equal((await put({ model: 'gpt-6-luna', provider: 'codex' })).status, 200);
+    assert.deepEqual(((await (await fetch(modelUrl)).json()) as { data: unknown }).data, { provider: 'codex', model: 'gpt-6-luna' });
+    const codex = await (await post(projectId, {})).json() as { data: { sessionId: string; provider: string } };
+    assert.equal(codex.data.provider, 'codex');
+    assert.notEqual(codex.data.sessionId, first.data.sessionId);
+    assert.equal((await put({ model: 'opus', provider: 'codex' })).status, 400);
+    assert.equal((await put({ model: 'opus', provider: 42 })).status, 400);
+    assert.equal((await put({ model: 'opus', provider: 'unknown' })).status, 400);
+    assert.equal((await put({ model: 'opus' })).status, 200);
+    const restored = await (await post(projectId, {})).json() as { data: { sessionId: string } };
+    assert.equal(restored.data.sessionId, first.data.sessionId);
   } finally {
     server.close();
     closeConnection();

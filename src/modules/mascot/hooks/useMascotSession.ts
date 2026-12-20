@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 
 import { api, readApiJson } from '@/shared/api';
+import { MASCOT_MODEL_CHANGED_EVENT } from '@/shared/constants';
 import type { ProjectSession } from '@/shared/types';
 
 type SessionResponse = { data: { sessionId: string; provider: string } };
@@ -11,6 +12,14 @@ export function useMascotSession(projectId: string, cardId: string | null = null
   const [session, setSession] = useState<ProjectSession | null>(null);
   // Why the conversation could not be opened, shown instead of the chat.
   const [error, setError] = useState<string | null>(null);
+
+  // Re-resolve the provider-specific session after changing the mascot preference.
+  const [selectionRevision, setSelectionRevision] = useState(0);
+  useEffect(() => {
+    const refresh = () => setSelectionRevision((revision) => revision + 1);
+    window.addEventListener(MASCOT_MODEL_CHANGED_EVENT, refresh);
+    return () => window.removeEventListener(MASCOT_MODEL_CHANGED_EVENT, refresh);
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -35,7 +44,7 @@ export function useMascotSession(projectId: string, cardId: string | null = null
     return () => {
       cancelled = true;
     };
-  }, [projectId, cardId]);
+  }, [projectId, cardId, selectionRevision]);
 
   return { session, error };
 }

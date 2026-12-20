@@ -1,10 +1,10 @@
 import { appConfigDb, kanbanDb, mascotDb, projectsDb, sessionsDb } from '@/modules/database/index.js';
 import { kanbanService } from '@/modules/kanban/index.js';
 import { providerModelsService, sessionsService } from '@/modules/providers/index.js';
+import type { LLMProvider } from '@/shared/types.js';
 import { AppError } from '@/shared/utils.js';
 
-/** The mascot talks through Claude: it needs the system-prompt append and the MCP kanban tools. */
-const MASCOT_PROVIDER = 'claude' as const;
+const MASCOT_SELECTION_CONFIG_KEY = 'mascot_selection';
 
 const MASCOT_SESSION_TITLE = 'Mascotte';
 
@@ -15,9 +15,14 @@ const MASCOT_SESSION_TITLE = 'Mascotte';
 const MASCOT_MODEL_CONFIG_KEY = 'mascot_model';
 const DEFAULT_MASCOT_MODEL = 'opus';
 
-/** The stored mascot model, Opus until the user picks another one. */
-function readMascotModel(): string {
-  return appConfigDb.get(MASCOT_MODEL_CONFIG_KEY)?.trim() || DEFAULT_MASCOT_MODEL;
+/** Legacy model-only preferences remain Claude selections until explicitly changed. */
+function readMascotSelection(): { provider: LLMProvider; model: string } {
+  try {
+    const stored = JSON.parse(appConfigDb.get(MASCOT_SELECTION_CONFIG_KEY) || 'null');
+    if (stored && ['claude', 'codex', 'cursor', 'opencode'].includes(stored.provider)
+      && typeof stored.model === 'string' && stored.model.trim()) return stored;
+  } catch { /* Retain the legacy preference when a stored selection is malformed. */ }
+  return { provider: 'claude', model: appConfigDb.get(MASCOT_MODEL_CONFIG_KEY)?.trim() || DEFAULT_MASCOT_MODEL };
 }
 
 /** How many recent comments and how much of each (and of the agent's last reply) go into the card context. */
@@ -92,6 +97,7 @@ function describeCard(cardId: string): string {
   ].join('\n');
 }
 
+/** Used by mascot routes and websocket initialization to configure mascot conversations. */
 export const mascotService = {
   /**
    * Returns the scope's existing mascot session, or null. A mapping whose
@@ -100,7 +106,7 @@ export const mascotService = {
   findSession(userId: number, projectId: string, cardId: string | null): MascotSessionResult | null {
     const projectPath = requireProjectPath(projectId);
     if (cardId) requireCardOfProject(projectId, cardId);
-    const row = mascotDb.find(userId, projectId, cardId);
+    const row = mascotDb.find(userId, projectId, cardId, readMascotSelection().provider);
     if (!row) return null;
     if (!sessionsDb.getSessionById(row.session_id)) {
       mascotDb.deleteBySessionId(row.session_id);
@@ -112,18 +118,24 @@ export const mascotService = {
   /** Finds or creates the scope's session; two calls for the same scope return the same id. */
   ensureSession(userId: number, projectId: string, cardId: string | null): MascotSessionResult {
     const existing = mascotService.findSession(userId, projectId, cardId);
-    if (existing) return existing;
+    if (existing) {
+      const selection = readMascotSelection();
+      providerModelsService.setSessionModel(selection.provider, existing.sessionId, selection.model);
+      return existing;
+    }
 
     const projectPath = requireProjectPath(projectId);
-    const created = sessionsService.createAppSession(MASCOT_PROVIDER, projectPath, MASCOT_SESSION_TITLE);
-    mascotDb.insert({ userId, projectId, cardId, sessionId: created.sessionId, provider: MASCOT_PROVIDER });
+    const { provider, model } = readMascotSelection();
+    const created = sessionsService.createAppSession(provider, projectPath, MASCOT_SESSION_TITLE);
+    providerModelsService.setSessionModel(provider, created.sessionId, model);
+    mascotDb.insert({ userId, projectId, cardId, sessionId: created.sessionId, provider });
     // INSERT OR IGNORE: if a concurrent call won the race, use its session and discard ours.
-    const winner = mascotDb.find(userId, projectId, cardId);
+    const winner = mascotDb.find(userId, projectId, cardId, readMascotSelection().provider);
     if (winner && winner.session_id !== created.sessionId) {
       sessionsDb.deleteSessionById(created.sessionId);
       return { sessionId: winner.session_id, provider: winner.provider, projectPath, isNew: false };
     }
-    return { sessionId: created.sessionId, provider: MASCOT_PROVIDER, projectPath, isNew: true };
+    return { sessionId: created.sessionId, provider, projectPath, isNew: true };
   },
 
   /**
@@ -140,23 +152,28 @@ export const mascotService = {
 
   /** The model mascot conversations run with. Consumed by the mascot routes (iOS settings). */
   getModel(): string {
-    return readMascotModel();
+    return readMascotSelection().model;
+  },
+
+  /** Used by web and iOS settings to display the provider together with its model. */
+  getSelection(): { provider: LLMProvider; model: string } {
+    return readMascotSelection();
   },
 
   /**
-   * Stores the mascot model after checking it exists in the Claude catalog (custom
+   * Stores the mascot model after checking it exists in the selected provider catalog (custom
    * models included). Consumed by the mascot routes (iOS settings).
    */
-  async setModel(model: string): Promise<string> {
+  async setModel(model: string, provider: LLMProvider = 'claude'): Promise<string> {
     const normalized = model.trim();
-    const catalog = await providerModelsService.getProviderModels(MASCOT_PROVIDER);
+    const catalog = await providerModelsService.getProviderModels(provider);
     if (!catalog.OPTIONS.some((option) => option.value === normalized)) {
-      throw new AppError(`Modèle « ${normalized} » indisponible pour Claude.`, {
+      throw new AppError(`Modèle « ${normalized} » indisponible pour ${provider}.`, {
         code: 'UNSUPPORTED_MODEL',
         statusCode: 400,
       });
     }
-    appConfigDb.set(MASCOT_MODEL_CONFIG_KEY, normalized);
+    appConfigDb.set(MASCOT_SELECTION_CONFIG_KEY, JSON.stringify({ provider, model: normalized }));
     return normalized;
   },
 
@@ -167,6 +184,10 @@ export const mascotService = {
    * Consumed by the websocket module's chat gateway through the mascot module's boot.
    */
   resolveSessionModel(sessionId: string): string | null {
-    return mascotDb.findBySessionId(sessionId) ? readMascotModel() : null;
+    const session = mascotDb.findBySessionId(sessionId);
+    if (!session) return null;
+    const selection = readMascotSelection();
+    // An already open conversation of another provider keeps its own model.
+    return session.provider === selection.provider ? selection.model : sessionsDb.getSessionById(sessionId)?.model ?? null;
   },
 };

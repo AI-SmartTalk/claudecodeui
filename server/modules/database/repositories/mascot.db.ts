@@ -21,10 +21,10 @@ export function notMascotSessionSql(alias = 'sessions'): string {
 // Consumed by the Mascot module (find/create the conversation of a project or card)
 // and by the providers module (isMascot flag on session details).
 export const mascotDb = {
-  find(userId: number, projectId: string, cardId: string | null): MascotSessionRow | null {
+  find(userId: number, projectId: string, cardId: string | null, provider = 'claude'): MascotSessionRow | null {
     const row = getConnection()
-      .prepare('SELECT user_id, project_id, card_id, session_id, provider, created_at FROM mascot_sessions WHERE user_id = ? AND project_id = ? AND card_key = ?')
-      .get(userId, projectId, cardId ?? '') as MascotSessionRow | undefined;
+      .prepare('SELECT user_id, project_id, card_id, session_id, provider, created_at FROM mascot_sessions WHERE user_id = ? AND project_id = ? AND card_key = ? AND provider = ?')
+      .get(userId, projectId, cardId ?? '', provider) as MascotSessionRow | undefined;
     return row ?? null;
   },
 

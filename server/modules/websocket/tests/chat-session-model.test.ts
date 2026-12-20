@@ -84,13 +84,15 @@ test('a mascot turn without a client model runs on the resolved model, and switc
   });
 });
 
-test('a client-chosen model wins, and other sessions are left alone', async () => {
+test('mascot preference wins over stale client defaults, and other sessions honor the client', async () => {
   await withGateway(async (send, runs) => {
     await send(MASCOT_SESSION, { model: 'sonnet' });
-    assert.equal(runs[0].options.model, 'sonnet');
+    assert.equal(runs[0].options.model, 'opus');
 
     await send(CARD_AGENT_SESSION);
     assert.equal(runs[1].options.model, undefined);
     assert.equal(sessionsDb.getSessionById(CARD_AGENT_SESSION)?.model ?? null, null);
+    await send(CARD_AGENT_SESSION, { model: 'sonnet' });
+    assert.equal(runs[2].options.model, 'sonnet');
   });
 });

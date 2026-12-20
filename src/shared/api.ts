@@ -267,6 +267,8 @@ export const api = {
   // Project kanban boards and the agents launched on their cards.
   // The mascot's conversations: one per project, one per card (hidden from conversation lists).
   mascot: {
+    model: () => get('/api/mascot/model'),
+    setModel: (provider: LLMProvider, model: string) => put('/api/mascot/model', { provider, model }),
     session: (projectId: string, cardId?: string | null) =>
       post(`/api/mascot/projects/${encodeURIComponent(projectId)}/session`, cardId ? { cardId } : {}),
     existingSession: (projectId: string, cardId?: string | null) =>

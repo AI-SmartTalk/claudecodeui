@@ -442,7 +442,7 @@ CREATE TABLE IF NOT EXISTS mascot_sessions (
     session_id TEXT NOT NULL,
     provider TEXT NOT NULL,
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-    PRIMARY KEY (user_id, project_id, card_key)
+    PRIMARY KEY (user_id, project_id, card_key, provider)
 );
 `;
 

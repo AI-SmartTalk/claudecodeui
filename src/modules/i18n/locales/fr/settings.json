@@ -1,4 +1,12 @@
 {
+  "mascotModel": {
+    "title": "Modèle de la mascotte",
+    "description": "Choisis le fournisseur et le modèle de la mascotte, indépendamment des agents de tes cartes.",
+    "provider": "Fournisseur",
+    "model": "Modèle",
+    "saving": "Enregistrement…",
+    "hint": "Enregistré automatiquement. Chaque fournisseur conserve sa conversation. Connecte ton compte dans les réglages ci-dessous."
+  },
   "title": "Paramètres",
   "tabs": {
     "account": "Compte",

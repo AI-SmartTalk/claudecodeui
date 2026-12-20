@@ -252,3 +252,7 @@ export const KANBAN_COLUMN_LABELS: Record<KanbanColumnKey, string> = {
  * keeps the original blue palette and puts no attribute on `<html>`.
  */
 export const ACCENT_THEMES = ['violet', 'ocean', 'mint', 'coral', 'sun', 'rose', 'graphite'] as const;
+
+//----------------- MASCOT SETTINGS ------------
+/** Settings notify mounted mascot panels to resolve the selected provider's conversation. */
+export const MASCOT_MODEL_CHANGED_EVENT = 'mascot-model-changed';

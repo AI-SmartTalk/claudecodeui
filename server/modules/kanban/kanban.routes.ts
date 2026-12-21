@@ -132,6 +132,13 @@ function readScheduledAt(value: unknown): Date | null {
   return date;
 }
 
+/** Where a schedule puts the card: « À faire » (default) or « En cours ». */
+function readScheduledColumn(value: unknown): 'todo' | 'in_progress' {
+  if (value === undefined || value === null || value === '' || value === 'todo') return 'todo';
+  if (value === 'in_progress') return 'in_progress';
+  throw invalid('scheduledColumn must be "todo" or "in_progress".');
+}
+
 /** The optional `since` query parameter: an ISO-8601 date, or null when absent. */
 function readSince(value: unknown): string | null {
   if (value === undefined || value === '') return null;
@@ -172,6 +179,7 @@ router.post(
       model: readModel(body.model),
       attachments: readAttachments(body.attachments),
       scheduledAt: readScheduledAt(body.scheduledAt),
+      scheduledColumn: readScheduledColumn(body.scheduledColumn),
     });
     res.status(201).json(createApiSuccessResponse(card));
   }),
@@ -423,13 +431,13 @@ router.patch(
   }),
 );
 
-/** Schedules the card to go to « À faire » at `scheduledAt` (ISO-8601), or unschedules it with `null`. */
+/** Schedules the card to go to « À faire » (or « En cours » with `scheduledColumn`) at `scheduledAt` (ISO-8601), or unschedules it with `null`. */
 router.put(
   '/cards/:cardId/schedule',
   asyncHandler(async (req: Request, res: Response) => {
     const body = readBody(req);
     if (!('scheduledAt' in body)) throw invalid('scheduledAt is required (null to unschedule).');
-    res.json(createApiSuccessResponse(kanbanService.scheduleCard(readParam(req, 'cardId'), readScheduledAt(body.scheduledAt))));
+    res.json(createApiSuccessResponse(kanbanService.scheduleCard(readParam(req, 'cardId'), readScheduledAt(body.scheduledAt), readScheduledColumn(body.scheduledColumn))));
   }),
 );
 

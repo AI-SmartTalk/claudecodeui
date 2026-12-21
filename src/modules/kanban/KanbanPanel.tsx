@@ -469,7 +469,7 @@ export function KanbanPanel({ selectedProject, isVisible, board, onAskMascot, on
       {scheduleTarget && (
         <KanbanScheduleDialog
           card={scheduleTarget}
-          onSchedule={(scheduledAt) => scheduleCard(scheduleTarget.id, scheduledAt)}
+          onSchedule={(scheduledAt, column) => scheduleCard(scheduleTarget.id, scheduledAt, column)}
           onClose={() => setScheduleCardId(null)}
         />
       )}

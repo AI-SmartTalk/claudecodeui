@@ -6,10 +6,12 @@ import { Button, Dialog, DialogContent, DialogTitle } from '@/shared/ui';
 import type { KanbanCard } from '@/shared/types';
 import { formatKanbanSchedule } from '@/shared/utils';
 
+export type KanbanScheduleColumn = 'todo' | 'in_progress';
+
 type KanbanScheduleDialogProps = {
   card: KanbanCard;
   /** Saves the schedule (ISO instant) or clears it (null); rejects with the server's message. */
-  onSchedule: (scheduledAt: string | null) => Promise<void>;
+  onSchedule: (scheduledAt: string | null, column: KanbanScheduleColumn) => Promise<void>;
   onClose: () => void;
 };
 
@@ -36,6 +38,7 @@ export default function KanbanScheduleDialog({ card, onSchedule, onClose }: Kanb
   const { t, i18n } = useTranslation();
   // The picked local date-time; starts on the current schedule, else tonight at 2.
   const [value, setValue] = useState(() => toLocalInputValue(card.scheduledAt ? new Date(card.scheduledAt) : nextLocalTime(2)));
+  const [target, setTarget] = useState<KanbanScheduleColumn>(card.scheduledColumn ?? 'todo');
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -46,7 +49,7 @@ export default function KanbanScheduleDialog({ card, onSchedule, onClose }: Kanb
     setIsSaving(true);
     setError(null);
     try {
-      await onSchedule(scheduledAt);
+      await onSchedule(scheduledAt, target);
       onClose();
     } catch (saveError) {
       setError(saveError instanceof Error ? saveError.message : String(saveError));
@@ -78,8 +81,26 @@ export default function KanbanScheduleDialog({ card, onSchedule, onClose }: Kanb
         </div>
 
         <div className="space-y-4 px-5 py-4">
+          <div role="radiogroup" aria-label={t('kanban.schedule.targetLabel', { defaultValue: 'Destination' })} className="grid grid-cols-2 gap-2" data-testid="kanban-schedule-target">
+            {(['todo', 'in_progress'] as const).map((column) => (
+              <button
+                key={column}
+                type="button"
+                role="radio"
+                aria-checked={target === column}
+                onClick={() => setTarget(column)}
+                className={`rounded-lg border px-3 py-2 text-left text-sm transition-colors ${target === column ? 'border-primary bg-primary/10 font-medium' : 'border-border/70 hover:border-primary/50'}`}
+              >
+                {column === 'todo'
+                  ? t('kanban.schedule.targetTodo', { defaultValue: 'To do (queue)' })
+                  : t('kanban.schedule.targetInProgress', { defaultValue: 'In progress (starts at once)' })}
+              </button>
+            ))}
+          </div>
           <p className="text-xs text-muted-foreground">
-            {t('kanban.schedule.hint', { defaultValue: 'At that time the card goes to "To do" and its agent starts — handy when the quota is free at night.' })}
+            {target === 'todo'
+              ? t('kanban.schedule.hint', { defaultValue: 'At that time the card goes to "To do" and its agent starts — handy when the quota is free at night.' })
+              : t('kanban.schedule.hintInProgress', { defaultValue: 'At that time the card goes to "In progress" and its agent starts right away, in parallel with the others.' })}
           </p>
 
           <div className="grid grid-cols-2 gap-2">

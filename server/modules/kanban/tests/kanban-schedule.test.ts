@@ -195,3 +195,29 @@ test('the MCP tools schedule with a clock time, a local date, and cancel; past d
     assert.match(created.scheduledAtLocal, /à 00:00$/);
   });
 });
+
+test('a card scheduled for « En cours » starts its agent at once, in parallel, at its time (MCP included)', async () => {
+  await withIsolatedDatabase(async (workspace) => {
+    const started = installFakeRunner();
+    const projectId = projectsDb.createProjectPath(workspace)!.project!.project_id;
+    const card = newCard(projectId, 'Direct');
+    const scheduled = kanbanService.scheduleCard(card.id, inMinutes(2), 'in_progress');
+    assert.equal(scheduled.scheduledColumn, 'in_progress');
+    assert.equal(scheduled.column, 'backlog');
+
+    assert.equal(await fireDueScheduledCards(inMinutes(3)), 1);
+    await flush();
+    const fired = kanbanService.getCard(card.id);
+    assert.equal(fired.column, 'in_progress');
+    assert.equal(fired.agentStatus, 'running');
+    assert.equal(fired.scheduledAt, null);
+    assert.equal(started.length, 1);
+    assert.ok(fired.comments.some((comment) => /« En cours »/.test(comment.body)));
+
+    const viaMcp = (await kanbanMcpService.callTool('kanban_create_card', {
+      cwd: workspace, title: 'Par MCP', description: 'x', scheduledAt: '23:59', scheduledColumn: 'in_progress',
+    })) as { scheduledColumn: string };
+    assert.equal(viaMcp.scheduledColumn, 'in_progress');
+    assert.throws(() => kanbanMcpService.callTool('kanban_create_card', { cwd: workspace, title: 'x', scheduledAt: '23:59', scheduledColumn: 'done' }), /scheduledColumn/);
+  });
+});

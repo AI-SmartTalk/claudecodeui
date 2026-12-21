@@ -493,6 +493,11 @@
       "save": "Planifier",
       "cancel": "Annuler la planification",
       "notice": "Planifiée : passe dans « À faire » à {{when}}.",
+      "noticeInProgress": "Planifiée : démarre dans « En cours » à {{when}}.",
+      "targetLabel": "Destination",
+      "targetTodo": "À faire (file d'attente)",
+      "targetInProgress": "En cours (démarre aussitôt)",
+      "hintInProgress": "À l'heure dite, la carte passe dans « En cours » et son agent part aussitôt, en parallèle des autres.",
       "badgeTitle": "Passe dans « À faire » toute seule à cette heure. Clique pour modifier ou annuler."
     }
   },

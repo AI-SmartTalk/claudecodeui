@@ -311,6 +311,9 @@ CREATE TABLE IF NOT EXISTS kanban_cards (
     -- Kanban scheduler); NULL = not scheduled. Cleared when it fires or when
     -- the card is moved by hand before then.
     scheduled_at TEXT DEFAULT NULL,
+    -- Where the scheduler puts the card at that time: todo (default, queued
+    -- for the autopilot) or in_progress (its agent starts right away).
+    scheduled_column TEXT DEFAULT NULL,
     -- Who started the card's current (or last) run: \`manual\` (the user put
     -- it in "in progress", pressed run, the mascot launched it: it runs in
     -- parallel with the other cards) or \`autopilot\` (the board's queue,

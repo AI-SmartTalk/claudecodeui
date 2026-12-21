@@ -42,6 +42,12 @@ const SCHEDULED_AT_SCHEMA = {
     + 'null or "" cancels the schedule. Until then the card waits outside "todo". The result gives the exact time retained (scheduledAtLocal) and the current time (now).',
 };
 
+const SCHEDULED_COLUMN_SCHEMA = {
+  type: 'string',
+  enum: ['todo', 'in_progress'],
+  description: 'Where the schedule puts the card at that time: "todo" (default: queued for the autopilot, one card at a time) or "in_progress" (its agent starts right away, in parallel with the others). Only used with scheduledAt.',
+};
+
 const tools: ToolDefinition[] = [
   {
     name: 'kanban_list_cards',
@@ -70,6 +76,7 @@ const tools: ToolDefinition[] = [
         column: COLUMN_SCHEMA,
         model: { type: 'string', description: 'Optional model the agent should use for this card (e.g. opus, sonnet). Omit for the default.' },
         scheduledAt: SCHEDULED_AT_SCHEMA,
+        scheduledColumn: SCHEDULED_COLUMN_SCHEMA,
       },
       required: ['title', 'description'],
     },
@@ -85,6 +92,7 @@ const tools: ToolDefinition[] = [
         description: { type: 'string' },
         column: COLUMN_SCHEMA,
         scheduledAt: SCHEDULED_AT_SCHEMA,
+        scheduledColumn: SCHEDULED_COLUMN_SCHEMA,
       },
       required: ['card'],
     },

@@ -1842,6 +1842,8 @@ export type KanbanCard = {
   mergeStatus: 'merged' | 'resolving' | 'failed' | null;
   /** ISO instant the card goes to « À faire » on its own (then its agent starts); null = not scheduled. */
   scheduledAt: string | null;
+  /** Where the schedule puts the card; null when not scheduled. */
+  scheduledColumn: 'todo' | 'in_progress' | null;
   createdAt: string;
   updatedAt: string;
 };

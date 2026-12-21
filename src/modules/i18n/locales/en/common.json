@@ -616,6 +616,11 @@
       "custom": "Date and time",
       "save": "Schedule",
       "cancel": "Cancel the schedule",
+      "noticeInProgress": "Scheduled: starts in \"In progress\" at {{when}}.",
+      "targetLabel": "Destination",
+      "targetTodo": "To do (queue)",
+      "targetInProgress": "In progress (starts at once)",
+      "hintInProgress": "At that time the card goes to \"In progress\" and its agent starts right away, in parallel with the others.",
       "notice": "Scheduled: goes to \"To do\" at {{when}}.",
       "badgeTitle": "Goes to \"To do\" on its own at this time. Click to change or cancel."
     }

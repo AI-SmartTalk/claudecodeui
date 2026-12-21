@@ -576,7 +576,7 @@ export default function KanbanCardDialog({
           <div className="flex items-center gap-2 rounded-lg border border-sky-500/30 bg-sky-500/10 px-3 py-2 text-sm" data-testid="kanban-card-schedule">
             <span aria-hidden>🕑</span>
             <span className="min-w-0 flex-1">
-              {t('kanban.schedule.notice', { defaultValue: 'Scheduled: goes to "To do" at {{when}}.', when: formatKanbanSchedule(card.scheduledAt, i18n.language) })}
+              {t(card.scheduledColumn === 'in_progress' ? 'kanban.schedule.noticeInProgress' : 'kanban.schedule.notice', { defaultValue: card.scheduledColumn === 'in_progress' ? 'Scheduled: starts in "In progress" at {{when}}.' : 'Scheduled: goes to "To do" at {{when}}.', when: formatKanbanSchedule(card.scheduledAt, i18n.language) })}
             </span>
             <button type="button" className="text-xs font-medium text-sky-700 hover:underline dark:text-sky-300" onClick={() => setIsScheduleOpen(true)}>
               {t('kanban.edit', { defaultValue: 'Edit' })}
@@ -647,8 +647,8 @@ export default function KanbanCardDialog({
         {isScheduleOpen && (
           <KanbanScheduleDialog
             card={card}
-            onSchedule={async (scheduledAt) => {
-              await readApiJson(await api.kanban.schedule(card.id, scheduledAt));
+            onSchedule={async (scheduledAt, column) => {
+              await readApiJson(await api.kanban.schedule(card.id, scheduledAt, column));
               onChanged();
               await loadCard();
             }}

@@ -128,9 +128,9 @@ export function useKanbanBoard(projectId: string | null, isVisible: boolean) {
   }, [refresh]);
 
   /** Schedules a card (ISO instant) or unschedules it (null), then re-reads the board; rejects with the server's message. */
-  const scheduleCard = useCallback(async (cardId: string, scheduledAt: string | null) => {
+  const scheduleCard = useCallback(async (cardId: string, scheduledAt: string | null, scheduledColumn: 'todo' | 'in_progress' = 'todo') => {
     try {
-      await readApiJson(await api.kanban.schedule(cardId, scheduledAt));
+      await readApiJson(await api.kanban.schedule(cardId, scheduledAt, scheduledColumn));
     } finally {
       await refresh();
     }

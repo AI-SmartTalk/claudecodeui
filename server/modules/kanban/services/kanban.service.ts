@@ -108,6 +108,8 @@ type KanbanCardDto = {
   mergeStatus: KanbanMergeStatus | null;
   /** ISO 8601 instant the scheduler moves the card to « À faire »; null = not scheduled. */
   scheduledAt: string | null;
+  /** Where the scheduler puts the card at that time (`todo` or `in_progress`); null when not scheduled. */
+  scheduledColumn: 'todo' | 'in_progress' | null;
   createdAt: string;
   updatedAt: string;
 };
@@ -266,6 +268,7 @@ function toCardDto(
     mergeTarget: row.merge_target,
     mergeStatus: row.merge_status,
     scheduledAt: row.scheduled_at,
+    scheduledColumn: row.scheduled_at ? (row.scheduled_column === 'in_progress' ? 'in_progress' : 'todo') : null,
     createdAt: toIsoTimestamp(row.created_at),
     updatedAt: toIsoTimestamp(row.updated_at),
   };
@@ -343,6 +346,8 @@ export type KanbanCardCreateInput = {
   attachments: unknown[];
   /** When set, the card waits (out of « À faire ») and goes there on its own at this instant. */
   scheduledAt?: Date | null;
+  /** Where the schedule puts the card: « À faire » (default) or « En cours » (its agent starts at once). */
+  scheduledColumn?: 'todo' | 'in_progress';
 };
 
 /** Validated partial update of a card (parsed by the routes). */
@@ -503,7 +508,7 @@ export const kanbanService = {
       attachments: input.attachments,
     });
     if (scheduled) {
-      return kanbanService.scheduleCard(card.id, input.scheduledAt as Date);
+      return kanbanService.scheduleCard(card.id, input.scheduledAt as Date, input.scheduledColumn);
     }
     if (card.column_key === 'todo') {
       agentRunner?.wake(projectId);
@@ -546,6 +551,7 @@ export const kanbanService = {
       agentError: movesColumn && input.column === 'todo' && card.agent_status === 'failed' ? null : undefined,
       // A card moved by hand before its time is no longer scheduled: the user decided.
       scheduledAt: movesColumn && card.scheduled_at ? null : undefined,
+      scheduledColumn: movesColumn && card.scheduled_at ? null : undefined,
     }) as KanbanCardRow;
     if (movesColumn && syncService) {
       void syncService.onCardMoved(cardId, input.column as KanbanColumnKey);
@@ -570,15 +576,15 @@ export const kanbanService = {
   },
 
   /**
-   * Schedules a card to go to « À faire » at `at`, or unschedules it (`null`).
+   * Schedules a card to go to « À faire » (or « En cours », `target`) at `at`, or unschedules it (`null`).
    * A card waiting in « À faire » (or queued) is set back to the backlog, so
    * neither the autopilot nor the queue starts it before its time. A time in
    * the past fires on the scheduler's next pass.
    */
-  scheduleCard(cardId: string, at: Date | null): KanbanCardDto {
+  scheduleCard(cardId: string, at: Date | null, target: 'todo' | 'in_progress' = 'todo'): KanbanCardDto {
     const card = requireCard(cardId);
     if (!at) {
-      return buildCardDto(kanbanDb.updateCard(cardId, { scheduledAt: null }) as KanbanCardRow);
+      return buildCardDto(kanbanDb.updateCard(cardId, { scheduledAt: null, scheduledColumn: null }) as KanbanCardRow);
     }
     if (card.agent_status === 'running') {
       throw new AppError('L\'agent travaille sur cette carte : arrête-le avant de la planifier.', {
@@ -589,6 +595,7 @@ export const kanbanService = {
     const waiting = card.column_key === 'todo';
     const updated = kanbanDb.updateCard(cardId, {
       scheduledAt: at.toISOString(),
+      scheduledColumn: target,
       columnKey: waiting ? 'backlog' : undefined,
       position: waiting ? kanbanDb.nextPosition(card.project_id, 'backlog') : undefined,
       agentStatus: card.agent_status === 'queued' || card.agent_status === 'blocked' ? 'idle' : undefined,
@@ -614,7 +621,31 @@ export const kanbanService = {
     if (!current || current.agent_status === 'running') {
       return false;
     }
-    if (current.column_key !== 'todo') {
+    let fallbackNote = '';
+    if (card.scheduled_column === 'in_progress' && agentRunner) {
+      const when = formatScheduleTimeFr(new Date(card.scheduled_at));
+      try {
+        // Like a hand move to « En cours »: the agent starts now, in parallel with the others.
+        agentRunner.assertParallelCapacity(current.project_id, current.id);
+        await agentRunner.startRun(card.id, { userId: null, startedBy: 'manual', previousColumn: current.column_key });
+        kanbanDb.addComment({
+          cardId: card.id,
+          author: 'system',
+          body: `Planification : carte passée en « En cours » (prévue le ${when}), son agent démarre.`,
+          delivered: true,
+        });
+        if (syncService && current.column_key !== 'in_progress') {
+          void syncService.onCardMoved(card.id, 'in_progress');
+        }
+        return true;
+      } catch (error) {
+        // Board full or agent unable to start: the card queues in « À faire » rather than be lost.
+        const reason = error instanceof Error ? error.message : String(error);
+        fallbackNote = ` « En cours » n'était pas possible (${reason}) : elle attend son tour.`;
+      }
+    }
+    const afterRetry = kanbanDb.getCard(card.id) ?? current;
+    if (afterRetry.column_key !== 'todo') {
       kanbanDb.updateCard(card.id, {
         columnKey: 'todo',
         position: kanbanDb.nextPosition(current.project_id, 'todo'),
@@ -628,7 +659,7 @@ export const kanbanService = {
     kanbanDb.addComment({
       cardId: card.id,
       author: 'system',
-      body: `Planification : carte passée en « À faire » (prévue le ${formatScheduleTimeFr(new Date(card.scheduled_at))}).`,
+      body: `Planification : carte passée en « À faire » (prévue le ${formatScheduleTimeFr(new Date(card.scheduled_at))}).${fallbackNote}`,
       delivered: true,
     });
     if (agentRunner) {

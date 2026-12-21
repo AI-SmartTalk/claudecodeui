@@ -55,6 +55,8 @@ export type KanbanCardRow = {
   merged_at: string | null;
   /** ISO 8601 UTC time the scheduler moves the card to "to do"; null = not scheduled. */
   scheduled_at: string | null;
+  /** `todo` or `in_progress`: where the scheduler puts the card; null = `todo`. */
+  scheduled_column: string | null;
   /** Who started the current (or last) run; null = never run since it was tracked (counted as the queue's). */
   started_by: KanbanRunOrigin | null;
   created_at: string;
@@ -134,7 +136,7 @@ export type KanbanCommentRow = {
 const CARD_COLUMNS =
   'id, project_id, title, description, column_key, position, provider, model, attachments, agent_status, agent_error, '
   + 'source, external_id, external_key, external_url, external_status, external_updated_at, external_meta, release_id, '
-  + 'work_branch, merge_target, merge_status, merge_error, column_changed_at, merged_at, scheduled_at, started_by, created_at, updated_at';
+  + 'work_branch, merge_target, merge_status, merge_error, column_changed_at, merged_at, scheduled_at, scheduled_column, started_by, created_at, updated_at';
 
 const BOARD_COLUMNS = 'project_id, autopilot, paused_until, pause_reason, merge_target, max_parallel_agents, updated_at';
 
@@ -161,6 +163,7 @@ type KanbanCardPatch = Partial<{
   mergeStatus: KanbanMergeStatus | null;
   mergeError: string | null;
   scheduledAt: string | null;
+  scheduledColumn: string | null;
   startedBy: KanbanRunOrigin | null;
 }>;
 
@@ -180,6 +183,7 @@ const PATCH_COLUMN_BY_FIELD: Record<keyof KanbanCardPatch, string> = {
   mergeStatus: 'merge_status',
   mergeError: 'merge_error',
   scheduledAt: 'scheduled_at',
+  scheduledColumn: 'scheduled_column',
   startedBy: 'started_by',
 };
 

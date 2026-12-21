@@ -302,8 +302,8 @@ export const api = {
       patch(`/api/kanban/cards/${encodeURIComponent(cardId)}`, body),
     deleteCard: (cardId: string) => del(`/api/kanban/cards/${encodeURIComponent(cardId)}`),
     // Schedules the card to go to « À faire » at `scheduledAt` (ISO), or unschedules it with null.
-    schedule: (cardId: string, scheduledAt: string | null) =>
-      put(`/api/kanban/cards/${encodeURIComponent(cardId)}/schedule`, { scheduledAt }),
+    schedule: (cardId: string, scheduledAt: string | null, scheduledColumn: 'todo' | 'in_progress' = 'todo') =>
+      put(`/api/kanban/cards/${encodeURIComponent(cardId)}/schedule`, { scheduledAt, scheduledColumn }),
     // A comment relaunches the agent on the card unless `relaunch` is false.
     addComment: (cardId: string, body: { body: string; attachments?: unknown[]; relaunch?: boolean }) =>
       post(`/api/kanban/cards/${encodeURIComponent(cardId)}/comments`, body),

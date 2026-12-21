@@ -127,10 +127,17 @@ function readScheduledAt(value: unknown, now: Date): Date | null | undefined {
   return date;
 }
 
+function readScheduledColumn(value: unknown): 'todo' | 'in_progress' {
+  if (value === undefined || value === null || value === '' || value === 'todo') return 'todo';
+  if (value === 'in_progress') return 'in_progress';
+  throw invalidSchedule('scheduledColumn must be "todo" or "in_progress".');
+}
+
 /** The schedule as the tool result reports it, so the mascot confirms the exact time retained. */
 function describeSchedule(card: KanbanCardRow, now: Date) {
   return {
     scheduledAt: card.scheduled_at,
+    scheduledColumn: card.scheduled_at ? (card.scheduled_column === 'in_progress' ? 'in_progress' : 'todo') : null,
     scheduledAtLocal: card.scheduled_at ? formatScheduleTimeFr(new Date(card.scheduled_at)) : null,
     now: formatScheduleTimeFr(now),
   };
@@ -262,6 +269,7 @@ export const kanbanMcpService = {
           model: readText(input.model)?.trim() ?? null,
           attachments: [],
           scheduledAt: scheduledAt ?? null,
+          scheduledColumn: readScheduledColumn(input.scheduledColumn),
         });
         kanbanDb.addComment({ cardId: created.id, author: 'system', body: 'Carte créée par un agent.', delivered: true });
         const row = kanbanDb.getCard(created.id) as KanbanCardRow;
@@ -281,7 +289,7 @@ export const kanbanMcpService = {
             column: scheduledAt && readColumn(input.column) === 'todo' ? undefined : readColumn(input.column),
           });
           if (scheduledAt !== undefined) {
-            kanbanService.scheduleCard(updated.id, scheduledAt);
+            kanbanService.scheduleCard(updated.id, scheduledAt, readScheduledColumn(input.scheduledColumn));
           }
           const row = kanbanDb.getCard(updated.id) as KanbanCardRow;
           return scheduledAt === undefined ? summarize(row) : { ...summarize(row), ...describeSchedule(row, now) };

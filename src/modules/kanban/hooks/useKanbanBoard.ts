@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { api, readApiJson } from '@/shared/api';
-import type { KanbanBoardSettings, KanbanCard, KanbanCardMergeSummary, KanbanColumnKey } from '@/shared/types';
+import type { KanbanBoardSettings, KanbanCard, KanbanCardMergeSummary, KanbanColumnKey, LLMProvider } from '@/shared/types';
 
 /**
  * How often the board refreshes while it is on screen. The agent moves cards
@@ -160,6 +160,20 @@ export function useKanbanBoard(projectId: string | null, isVisible: boolean) {
     await refresh();
   }, [projectId, refresh]);
 
+  /** Sets the agent that new cards get by default (Claude, Codex…). */
+  const setDefaultProvider = useCallback(async (defaultProvider: LLMProvider) => {
+    if (!projectId) {
+      return;
+    }
+    setSettings((current) => ({ ...current, defaultProvider }));
+    try {
+      await readApiJson(await api.kanban.updateSettings(projectId, { defaultProvider }));
+    } catch (settingsError) {
+      setError(settingsError instanceof Error ? settingsError.message : String(settingsError));
+    }
+    await refresh();
+  }, [projectId, refresh]);
+
   /** Ends a usage-limit pause now and resumes the blocked cards. */
   const resumeBoard = useCallback(async () => {
     if (!projectId) {
@@ -196,6 +210,7 @@ export function useKanbanBoard(projectId: string | null, isVisible: boolean) {
     scheduleCard,
     queueColumn,
     setAutopilot,
+    setDefaultProvider,
     resumeBoard,
     closeRelease,
   };

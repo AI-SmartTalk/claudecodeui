@@ -289,7 +289,7 @@ export const api = {
     queue: (projectId: string, body: { cardIds?: string[]; column?: string } = {}) =>
       post(`/api/kanban/projects/${encodeURIComponent(projectId)}/queue`, body),
     // Board settings: `autopilot` lets the agent work through "to do" on its own.
-    updateSettings: (projectId: string, body: { autopilot?: boolean }) =>
+    updateSettings: (projectId: string, body: { autopilot?: boolean; defaultProvider?: LLMProvider }) =>
       patch(`/api/kanban/projects/${encodeURIComponent(projectId)}/settings`, body),
     // Lifts a usage-limit pause now and resumes the blocked cards.
     resume: (projectId: string) => post(`/api/kanban/projects/${encodeURIComponent(projectId)}/resume`),

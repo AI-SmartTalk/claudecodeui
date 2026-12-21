@@ -232,6 +232,14 @@ export const DEFAULT_MODELS_CHANGED_EVENT = 'cloudcli:default-models-changed';
 export const KANBAN_COLUMN_ORDER: KanbanColumnKey[] = ['backlog', 'todo', 'in_progress', 'ai_test', 'review', 'done'];
 
 /** English fallback label of each kanban column, used as the i18n defaultValue of `kanban.columns.<key>`. */
+/** Display names of the agents a Kanban card can be assigned to (used by the board header and the card dialog). */
+export const KANBAN_PROVIDER_LABELS: Record<LLMProvider, string> = {
+  claude: 'Claude',
+  codex: 'Codex',
+  cursor: 'Cursor',
+  opencode: 'OpenCode',
+};
+
 export const KANBAN_COLUMN_LABELS: Record<KanbanColumnKey, string> = {
   backlog: 'Backlog',
   todo: 'To do',

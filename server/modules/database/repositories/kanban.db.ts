@@ -72,6 +72,8 @@ export type KanbanBoardRow = {
   merge_target: string | null;
   /** Cap on the project's agents running at once; null = the default cap. */
   max_parallel_agents: number | null;
+  /** Agent given to new cards that do not name one; null = Claude. */
+  default_provider: string | null;
   updated_at: string | null;
 };
 
@@ -138,7 +140,7 @@ const CARD_COLUMNS =
   + 'source, external_id, external_key, external_url, external_status, external_updated_at, external_meta, release_id, '
   + 'work_branch, merge_target, merge_status, merge_error, column_changed_at, merged_at, scheduled_at, scheduled_column, started_by, created_at, updated_at';
 
-const BOARD_COLUMNS = 'project_id, autopilot, paused_until, pause_reason, merge_target, max_parallel_agents, updated_at';
+const BOARD_COLUMNS = 'project_id, autopilot, paused_until, pause_reason, merge_target, max_parallel_agents, default_provider, updated_at';
 
 const CONNECTOR_COLUMNS =
   'project_id, type, config, secret, enabled, last_sync_at, last_sync_error, last_sync_count, created_at, updated_at';
@@ -610,7 +612,7 @@ export const kanbanDb = {
     const row = getConnection()
       .prepare(`SELECT ${BOARD_COLUMNS} FROM kanban_boards WHERE project_id = ?`)
       .get(projectId) as KanbanBoardRow | undefined;
-    return row ?? { project_id: projectId, autopilot: 0, paused_until: null, pause_reason: null, merge_target: null, max_parallel_agents: null, updated_at: null };
+    return row ?? { project_id: projectId, autopilot: 0, paused_until: null, pause_reason: null, merge_target: null, max_parallel_agents: null, default_provider: null, updated_at: null };
   },
 
   /** Boards the runner must look after on its timer: autopilot on, or paused. */
@@ -632,27 +634,30 @@ export const kanbanDb = {
       pauseReason: string | null;
       mergeTarget: string | null;
       maxParallelAgents: number | null;
+      defaultProvider: string | null;
     }>,
   ): KanbanBoardRow {
     const current = kanbanDb.getBoard(projectId);
     const maxParallelAgents = patch.maxParallelAgents === undefined ? current.max_parallel_agents : patch.maxParallelAgents;
+    const defaultProvider = patch.defaultProvider === undefined ? current.default_provider : patch.defaultProvider;
     const mergeTarget = patch.mergeTarget === undefined ? current.merge_target : patch.mergeTarget;
     const autopilot = patch.autopilot === undefined ? current.autopilot : (patch.autopilot ? 1 : 0);
     const pausedUntil = patch.pausedUntil === undefined ? current.paused_until : patch.pausedUntil;
     const pauseReason = patch.pauseReason === undefined ? current.pause_reason : patch.pauseReason;
     getConnection()
       .prepare(
-        `INSERT INTO kanban_boards (project_id, autopilot, paused_until, pause_reason, merge_target, max_parallel_agents)
-         VALUES (?, ?, ?, ?, ?, ?)
+        `INSERT INTO kanban_boards (project_id, autopilot, paused_until, pause_reason, merge_target, max_parallel_agents, default_provider)
+         VALUES (?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(project_id) DO UPDATE SET
            autopilot = excluded.autopilot,
            paused_until = excluded.paused_until,
            pause_reason = excluded.pause_reason,
            merge_target = excluded.merge_target,
            max_parallel_agents = excluded.max_parallel_agents,
+           default_provider = excluded.default_provider,
            updated_at = CURRENT_TIMESTAMP`,
       )
-      .run(projectId, autopilot, pausedUntil, pauseReason, mergeTarget, maxParallelAgents);
+      .run(projectId, autopilot, pausedUntil, pauseReason, mergeTarget, maxParallelAgents, defaultProvider);
     return kanbanDb.getBoard(projectId);
   },
 

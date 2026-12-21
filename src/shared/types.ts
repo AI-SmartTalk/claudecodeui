@@ -1927,6 +1927,8 @@ export type KanbanBoardSettings = {
   /** ISO time before which no card starts (provider usage limit); null when not paused. */
   pausedUntil: string | null;
   pauseReason: string | null;
+  /** Agent a new card gets by default on this board. */
+  defaultProvider?: LLMProvider;
 };
 
 /** A closed delivery: the done cards closed together, newest first in the list. */

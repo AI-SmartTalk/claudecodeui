@@ -502,6 +502,7 @@ const addKanbanParallelRunColumns = (db: Database): void => {
   addColumnToTableIfNotExists(db, 'kanban_cards', cardColumns, 'started_by', 'TEXT DEFAULT NULL');
   const boardColumns = getTableInfo(db, 'kanban_boards').map((column) => column.name);
   addColumnToTableIfNotExists(db, 'kanban_boards', boardColumns, 'max_parallel_agents', 'INTEGER DEFAULT NULL');
+  addColumnToTableIfNotExists(db, 'kanban_boards', boardColumns, 'default_provider', 'TEXT DEFAULT NULL');
 };
 
 const ensureProjectsForSessionPaths = (db: Database): void => {

@@ -175,7 +175,7 @@ router.post(
       title: readTitle(body.title),
       description: typeof body.description === 'string' ? body.description : '',
       column: body.column === undefined ? 'backlog' : readColumn(body.column),
-      provider: body.provider === undefined ? 'claude' : readProvider(body.provider),
+      provider: body.provider === undefined ? undefined : readProvider(body.provider),
       model: readModel(body.model),
       attachments: readAttachments(body.attachments),
       scheduledAt: readScheduledAt(body.scheduledAt),
@@ -214,7 +214,8 @@ router.patch(
   '/projects/:projectId/settings',
   asyncHandler(async (req: Request, res: Response) => {
     const body = readBody(req);
-    const input: { autopilot?: boolean; maxParallelAgents?: number | null } = {};
+    const input: { autopilot?: boolean; maxParallelAgents?: number | null; defaultProvider?: string } = {};
+    if ('defaultProvider' in body) input.defaultProvider = readProvider(body.defaultProvider);
     if ('autopilot' in body) {
       if (typeof body.autopilot !== 'boolean') throw invalid('autopilot must be a boolean.');
       input.autopilot = body.autopilot;

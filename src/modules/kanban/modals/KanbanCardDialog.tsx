@@ -23,7 +23,7 @@ import {
 
 import { api, readApiJson } from '@/shared/api';
 import { Button, Dialog, DialogContent, DialogTitle } from '@/shared/ui';
-import { KANBAN_COLUMN_LABELS, KANBAN_COLUMN_ORDER } from '@/shared/constants';
+import { KANBAN_COLUMN_LABELS, KANBAN_COLUMN_ORDER, KANBAN_PROVIDER_LABELS } from '@/shared/constants';
 import type {
   ChatAttachment,
   KanbanCardDetails,
@@ -43,19 +43,14 @@ import KanbanScheduleDialog from '@/modules/kanban/modals/KanbanScheduleDialog';
 /** Refresh rate of an open card, so the agent's reply shows up without reopening it. */
 const CARD_POLL_INTERVAL_MS = 3000;
 
-const PROVIDER_LABELS: Record<LLMProvider, string> = {
-  claude: 'Claude',
-  codex: 'Codex',
-  cursor: 'Cursor',
-  opencode: 'OpenCode',
-};
-
 const fieldClass = 'h-9 w-full rounded-md border border-input bg-background px-2 text-sm text-foreground';
 
 type KanbanCardDialogProps = {
   projectId: string;
   /** The project, which the mascot's conversation on the card needs. */
   project: Project;
+  /** The board's default agent, preselected for a new card. */
+  defaultProvider: LLMProvider;
   /** The card to show; null opens the dialog in "new card" mode. */
   cardId: string | null;
   /** Column a new card is created in. */
@@ -242,6 +237,7 @@ export default function KanbanCardDialog({
   project,
   cardId,
   initialColumn,
+  defaultProvider,
   onClose,
   onChanged,
   onOpenSession,
@@ -253,7 +249,7 @@ export default function KanbanCardDialog({
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [column, setColumn] = useState<KanbanColumnKey>(initialColumn);
-  const [provider, setProvider] = useState<LLMProvider>('claude');
+  const [provider, setProvider] = useState<LLMProvider>(defaultProvider);
   const [model, setModel] = useState<string | null>(null);
   const [attachments, setAttachments] = useState<ChatAttachment[]>([]);
   // True once the user edited a field, so the form is only seeded from the server once.
@@ -458,7 +454,7 @@ export default function KanbanCardDialog({
             disabled={isRunning}
             className={fieldClass}
           >
-            {(Object.keys(PROVIDER_LABELS) as LLMProvider[]).map((key) => <option key={key} value={key}>{PROVIDER_LABELS[key]}</option>)}
+            {(Object.keys(KANBAN_PROVIDER_LABELS) as LLMProvider[]).map((key) => <option key={key} value={key}>{KANBAN_PROVIDER_LABELS[key]}</option>)}
           </select>
         </label>
         <label className="space-y-1 text-xs text-muted-foreground">

@@ -4,8 +4,8 @@ import { useTranslation } from 'react-i18next';
 import { ArrowRight, Bot, CheckCircle2, CheckSquare, Loader2, PackageCheck, PauseCircle, Play, PlugZap, Plus, RefreshCw, Sparkles, X } from 'lucide-react';
 
 import { ActionMenu, Button } from '@/shared/ui';
-import { KANBAN_COLUMN_LABELS, KANBAN_COLUMN_ORDER } from '@/shared/constants';
-import type { KanbanCard, KanbanColumnKey, Project } from '@/shared/types';
+import { KANBAN_COLUMN_LABELS, KANBAN_COLUMN_ORDER, KANBAN_PROVIDER_LABELS } from '@/shared/constants';
+import type { KanbanCard, KanbanColumnKey, LLMProvider, Project } from '@/shared/types';
 import { formatRelativeTime } from '@/shared/utils';
 import { useUiPreferences } from '@/shared/context/UiPreferencesContext';
 import { MascotGreeting, useMascotGreeting } from '@/modules/mascot';
@@ -76,6 +76,7 @@ export function KanbanPanel({ selectedProject, isVisible, board, onAskMascot, on
     scheduleCard,
     queueColumn,
     setAutopilot,
+    setDefaultProvider,
     resumeBoard,
     closeRelease,
   } = board;
@@ -265,6 +266,17 @@ export function KanbanPanel({ selectedProject, isVisible, board, onAskMascot, on
             <span className={`absolute top-0.5 h-3 w-3 rounded-full bg-white transition-all ${settings.autopilot ? 'left-3.5' : 'left-0.5'}`} />
           </span>
         </button>
+        <select
+          value={settings.defaultProvider ?? 'claude'}
+          onChange={(event) => void setDefaultProvider(event.target.value as LLMProvider)}
+          aria-label={t('kanban.defaultAgent.label', { defaultValue: 'Default agent for new cards' })}
+          title={t('kanban.defaultAgent.hint', { defaultValue: 'Agent given to new cards (you can still change it per card).' })}
+          className="h-9 rounded-md border border-input bg-background px-2 text-sm"
+        >
+          {(Object.keys(KANBAN_PROVIDER_LABELS) as LLMProvider[]).map((key) => (
+            <option key={key} value={key}>{KANBAN_PROVIDER_LABELS[key]}</option>
+          ))}
+        </select>
         <Button type="button" variant={selectionMode ? 'default' : 'outline'} size="sm" onClick={() => (selectionMode ? exitSelection() : setSelectionMode(true))} aria-pressed={selectionMode}>
           <CheckSquare /> <span className="hidden sm:inline">{selectionMode ? t('kanban.select.finish', { defaultValue: 'Done' }) : t('kanban.select.start', { defaultValue: 'Select' })}</span>
         </Button>
@@ -459,6 +471,7 @@ export function KanbanPanel({ selectedProject, isVisible, board, onAskMascot, on
           projectId={projectId}
           project={selectedProject}
           cardId={'cardId' in dialogTarget ? dialogTarget.cardId : null}
+          defaultProvider={settings.defaultProvider ?? 'claude'}
           initialColumn={'newInColumn' in dialogTarget ? dialogTarget.newInColumn : 'todo'}
           onClose={() => { setDialogTarget(null); void refresh(); }}
           onChanged={() => void refresh()}

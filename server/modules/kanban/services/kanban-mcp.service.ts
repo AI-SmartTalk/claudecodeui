@@ -265,7 +265,7 @@ export const kanbanMcpService = {
           title: title.trim().slice(0, 300),
           description: readText(input.description) ?? '',
           column: readColumn(input.column, 'backlog') as KanbanColumnKey,
-          provider: 'claude',
+          // No provider: the board's default agent.
           model: readText(input.model)?.trim() ?? null,
           attachments: [],
           scheduledAt: scheduledAt ?? null,

@@ -123,6 +123,8 @@ type KanbanBoardSettingsDto = {
   pauseReason: string | null;
   /** How many of the project's agents may run at once (cards started by hand run in parallel). */
   maxParallelAgents: number;
+  /** Agent a new card gets when its creator names none (« Agent par défaut » of the board). */
+  defaultProvider: string;
 };
 
 /** A closed delivery. */
@@ -200,6 +202,11 @@ function toExternalDto(row: KanbanCardRow): KanbanExternalDto | null {
   };
 }
 
+/** The board's default agent, falling back to Claude when unset or no longer a known provider. */
+function boardDefaultProvider(row: KanbanBoardRow): string {
+  return row.default_provider && KANBAN_PROVIDERS.includes(row.default_provider) ? row.default_provider : 'claude';
+}
+
 function toBoardSettingsDto(row: KanbanBoardRow): KanbanBoardSettingsDto {
   const paused = Boolean(row.paused_until) && Date.parse(row.paused_until as string) > Date.now();
   return {
@@ -207,6 +214,7 @@ function toBoardSettingsDto(row: KanbanBoardRow): KanbanBoardSettingsDto {
     pausedUntil: paused ? row.paused_until : null,
     pauseReason: paused ? row.pause_reason : null,
     maxParallelAgents: maxParallelAgentsOf(row),
+    defaultProvider: boardDefaultProvider(row),
   };
 }
 
@@ -341,7 +349,8 @@ export type KanbanCardCreateInput = {
   title: string;
   description: string;
   column: KanbanColumnKey;
-  provider: string;
+  /** Omitted = the board's default agent. */
+  provider?: string;
   model: string | null;
   attachments: unknown[];
   /** When set, the card waits (out of « À faire ») and goes there on its own at this instant. */
@@ -426,9 +435,12 @@ export const kanbanService = {
    */
   async updateSettings(
     projectId: string,
-    input: { autopilot?: boolean; maxParallelAgents?: number | null },
+    input: { autopilot?: boolean; maxParallelAgents?: number | null; defaultProvider?: string },
   ): Promise<KanbanBoardSettingsDto> {
     requireProject(projectId);
+    if (input.defaultProvider !== undefined) {
+      kanbanDb.saveBoard(projectId, { defaultProvider: input.defaultProvider });
+    }
     if (input.maxParallelAgents !== undefined) {
       kanbanDb.saveBoard(projectId, { maxParallelAgents: input.maxParallelAgents });
       agentRunner?.wake(projectId);
@@ -503,7 +515,7 @@ export const kanbanService = {
       title: input.title,
       description: input.description,
       columnKey: scheduled && input.column === 'todo' ? 'backlog' : input.column,
-      provider: input.provider,
+      provider: input.provider ?? boardDefaultProvider(kanbanDb.getBoard(projectId)),
       model: input.model,
       attachments: input.attachments,
     });
@@ -543,8 +555,9 @@ export const kanbanService = {
       columnKey: input.column,
       position,
       provider: input.provider,
-      // `undefined` leaves the model alone; `null` resets it to the default.
-      model: input.model,
+      // `undefined` leaves the model alone; `null` resets it to the default. Switching agent
+      // without naming a model drops the old one: another provider cannot run it.
+      model: input.model === undefined && input.provider && input.provider !== card.provider ? null : input.model,
       attachments: input.attachments,
       // Putting a failed card back in "to do" is asking for another try.
       agentStatus: movesColumn && input.column === 'todo' && card.agent_status === 'failed' ? 'idle' : undefined,

@@ -346,6 +346,7 @@ CREATE TABLE IF NOT EXISTS kanban_boards (
     -- the repository's default branch.
     merge_target TEXT DEFAULT NULL,
     max_parallel_agents INTEGER DEFAULT NULL,
+    default_provider TEXT DEFAULT NULL,
     updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (project_id) REFERENCES projects(project_id) ON DELETE CASCADE
 );

@@ -2,6 +2,8 @@ import { readFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
+import { createRequire } from 'node:module';
+
 import TOML from '@iarna/toml';
 
 import type { IProviderModels } from '@/shared/interfaces.js';
@@ -152,11 +154,48 @@ export const CODEX_PREDEFINED_MODELS: ProviderModelsDefinition = {
   DEFAULT: 'gpt-6-sol',
 };
 
+const requireFromHere = createRequire(import.meta.url);
+
+/** Parses `major.minor.patch` into a comparable number triple; null when unparsable. */
+function parseVersion(value: unknown): [number, number, number] | null {
+  const match = typeof value === 'string' ? /^(\d+)\.(\d+)\.(\d+)/.exec(value) : null;
+  return match ? [Number(match[1]), Number(match[2]), Number(match[3])] : null;
+}
+
+/** Version of the Codex CLI Maestro launches sessions with (null when it cannot be read). */
+function readBundledCodexVersion(): string | null {
+  try {
+    return readOptionalString(readObjectRecord(requireFromHere('@openai/codex/package.json'))?.version) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The Codex backend filters the model catalog by the client version that fetched it.
+ * A cache written by an older CLI (e.g. a previous bundled CLI) silently omits newer
+ * models such as gpt-6.3-astra, so it must not be used to hide models.
+ */
+function isCacheOlderThanBundledCli(cacheClientVersion: unknown, bundledVersion: string | null): boolean {
+  const cached = parseVersion(cacheClientVersion);
+  const bundled = parseVersion(bundledVersion);
+  if (!bundled) return false;
+  // Missing client_version means a cache we cannot vouch for.
+  if (!cached) return true;
+  for (let i = 0; i < 3; i += 1) {
+    if (cached[i] !== bundled[i]) return cached[i] < bundled[i];
+  }
+  return false;
+}
+
 const CODEX_CONFIG_PATH = path.join(os.homedir(), '.codex', 'config.toml');
 
 /** Provider registry model adapter for Codex predefined models and active config. */
 export class CodexProviderModels implements IProviderModels {
-  constructor(private readonly cachePath = path.join(process.env.CODEX_HOME || path.join(os.homedir(), '.codex'), 'models_cache.json')) {}
+  constructor(
+    private readonly cachePath = path.join(process.env.CODEX_HOME || path.join(os.homedir(), '.codex'), 'models_cache.json'),
+    private readonly bundledVersion: string | null = readBundledCodexVersion(),
+  ) {}
 
   async getSupportedModels(): Promise<ProviderModelsDefinition> {
     try {
@@ -164,6 +203,8 @@ export class CodexProviderModels implements IProviderModels {
       if (!Array.isArray(cache.models) || !cache.models.length) return CODEX_PREDEFINED_MODELS;
       const availableIds = new Set(cache.models.map((raw: unknown) => readOptionalString(readObjectRecord(raw)?.slug)).filter(Boolean));
       if (!availableIds.size) return CODEX_PREDEFINED_MODELS;
+      // Outdated cache: the curated catalog is the better source; the CLI refreshes the cache on next launch.
+      if (isCacheOlderThanBundledCli(cache.client_version, this.bundledVersion)) return CODEX_PREDEFINED_MODELS;
       // A ChatGPT subscription can expose fewer models than the public API catalog.
       // Keep known legacy choices only when the account cache still contains them.
       const options = new Map(CODEX_PREDEFINED_MODELS.OPTIONS

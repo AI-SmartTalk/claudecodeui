@@ -36,7 +36,7 @@ test('bundles a Codex CLI new enough to know the GPT-6 Sol and Luna models', () 
   // "Model metadata ... not found" and quietly drops `ultra` to `medium`.
   const { version } = require('@openai/codex/package.json') as { version: string };
   const [major, minor] = version.split('.').map(Number);
-  assert.ok(major > 0 || minor >= 155, `bundled @openai/codex ${version} predates 0.155.0`);
+  assert.ok(major > 0 || minor >= 179, `bundled @openai/codex ${version} predates 0.179.0`);
 });
 
 test('includes the December 2026 models without losing saved legacy choices', () => {
@@ -47,13 +47,30 @@ test('includes the December 2026 models without losing saved legacy choices', ()
 });
 
 
+test('ignores a models cache written by an older Codex CLI so newer models stay available', async () => {
+  const directory = await mkdtemp(path.join(tmpdir(), 'codex-models-'));
+  const cachePath = path.join(directory, 'models_cache.json');
+  try {
+    const models = [{ slug: 'gpt-6-astra', display_name: 'GPT-6 Astra', visibility: 'list' }];
+    await writeFile(cachePath, JSON.stringify({ client_version: '0.156.1', models }));
+    const stale = await new CodexProviderModels(cachePath, '0.179.0').getSupportedModels();
+    assert.ok(stale.OPTIONS.some((option) => option.value === 'gpt-6.3-astra'));
+    // Same version: the account-specific cache is authoritative again.
+    const fresh = await new CodexProviderModels(cachePath, '0.156.1').getSupportedModels();
+    assert.ok(!fresh.OPTIONS.some((option) => option.value === 'gpt-6.3-astra'));
+    await writeFile(cachePath, JSON.stringify({ client_version: '0.179.0', models: [...models, { slug: 'gpt-6.3-astra', display_name: 'GPT-6.3 Astra', visibility: 'list' }] }));
+    const current = await new CodexProviderModels(cachePath, '0.179.0').getSupportedModels();
+    assert.ok(current.OPTIONS.some((option) => option.value === 'gpt-6.3-astra'));
+  } finally { await rm(directory, { recursive: true, force: true }); }
+});
+
 test('adds listed Codex cache models and tolerates a missing or malformed cache', async () => {
   const directory = await mkdtemp(path.join(tmpdir(), 'codex-models-'));
   const cachePath = path.join(directory, 'models_cache.json');
-  const models = new CodexProviderModels(cachePath);
+  const models = new CodexProviderModels(cachePath, '0.179.0');
   try {
     assert.deepEqual(await models.getSupportedModels(), CODEX_PREDEFINED_MODELS);
-    await writeFile(cachePath, JSON.stringify({ models: [
+    await writeFile(cachePath, JSON.stringify({ client_version: '0.179.0', models: [
       { slug: 'future-model', display_name: 'Future model', visibility: 'list' },
       { slug: 'internal-model', visibility: 'hide' },
       { slug: 'gpt-6-luna', display_name: 'GPT-6 Luna', visibility: 'list' },

@@ -225,6 +225,24 @@ export function setSessionModelResolver(resolver: SessionModelResolver | null): 
   sessionModelResolver = resolver;
 }
 
+const sessionModelOverrides = new Set<SessionModelResolver>();
+
+// Called by the Kanban module at boot: a card's conversation keeps the card's model,
+// whatever model the chat composer happens to hold. The first non-null answer wins.
+// Returns the unregistration (tests).
+export function addSessionModelOverrideResolver(resolver: SessionModelResolver): () => void {
+  sessionModelOverrides.add(resolver);
+  return () => { sessionModelOverrides.delete(resolver); };
+}
+
+function resolveSessionModelOverride(sessionId: string): string | null {
+  for (const resolver of sessionModelOverrides) {
+    const model = resolver(sessionId);
+    if (model) return model;
+  }
+  return sessionModelResolver?.(sessionId) ?? null;
+}
+
 type ResolvedSendTarget = {
   sessionId: string;
   session: NonNullable<ReturnType<typeof sessionsDb.getSessionById>>;
@@ -316,7 +334,7 @@ async function dispatchRun(
   const clientModel = typeof clientOptions.model === 'string' && clientOptions.model.trim()
     ? clientOptions.model
     : null;
-  const turnModel = sessionModelResolver?.(sessionId) ?? clientModel ?? null;
+  const turnModel = resolveSessionModelOverride(sessionId) ?? clientModel ?? null;
   if (turnModel) {
     providerModelsService.setSessionModel(provider, sessionId, turnModel);
   }

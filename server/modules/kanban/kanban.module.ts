@@ -12,7 +12,7 @@ import { createKanbanMergeService } from '@/modules/kanban/services/kanban-merge
 import { createKanbanSyncService } from '@/modules/kanban/services/kanban-sync.service.js';
 import { setKanbanAgentRunner, setKanbanRuntime } from '@/modules/kanban/services/kanban.service.js';
 import { providerModelsService, sessionSynchronizerService, sessionsService } from '@/modules/providers/index.js';
-import { addSessionBypassPermissionsResolver, chatRunRegistry, runDetachedChatTurn } from '@/modules/websocket/index.js';
+import { addSessionBypassPermissionsResolver, addSessionModelOverrideResolver, chatRunRegistry, runDetachedChatTurn } from '@/modules/websocket/index.js';
 import type { ProviderRuntimeGateway } from '@/modules/websocket/index.js';
 import type { LLMProvider, NormalizedMessage } from '@/shared/types.js';
 
@@ -212,6 +212,14 @@ export async function initializeKanbanAgents(runtime: ProviderRuntimeGateway): P
   // prompts, and a message typed in it from a chat (whatever mode the client
   // sends) must not restart that agent in a mode that blocks on the phone.
   addSessionBypassPermissionsResolver((sessionId) => Boolean(kanbanDb.findCardBySession(sessionId)));
+  // Talking to a card's agent from the chat must not swap its model for the composer's:
+  // the composer may hold another provider's model, which the provider then rejects.
+  // A card on the default model keeps the model its conversation already ran with.
+  addSessionModelOverrideResolver((sessionId) => {
+    const card = kanbanDb.findCardBySession(sessionId);
+    if (!card) return null;
+    return card.model?.trim() || sessionsDb.getSessionById(sessionId)?.model?.trim() || null;
+  });
 
   setKanbanAgentRunner(runner);
   setKanbanRuntime({

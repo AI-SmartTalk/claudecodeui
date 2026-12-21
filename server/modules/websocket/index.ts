@@ -15,5 +15,7 @@ export { setSessionSystemPromptResolver } from './services/chat-websocket.servic
 export { setSessionAllowedToolsResolver } from './services/chat-websocket.service.js';
 // setSessionModelResolver: used by the mascot module to run its conversations on the mascot model (Opus by default).
 export { setSessionModelResolver } from './services/chat-websocket.service.js';
+// addSessionModelOverrideResolver: used by the Kanban module so a card's conversation keeps the card's model.
+export { addSessionModelOverrideResolver } from './services/chat-websocket.service.js';
 // addSessionBypassPermissionsResolver: used by the mascot and Kanban modules so their sessions never ask for a permission (driven from a phone).
 export { addSessionBypassPermissionsResolver } from './services/chat-websocket.service.js';

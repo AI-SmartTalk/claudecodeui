@@ -7,6 +7,7 @@ import test from 'node:test';
 
 import { closeConnection, initializeDatabase, sessionsDb } from '@/modules/database/index.js';
 import {
+  addSessionModelOverrideResolver,
   handleChatConnection,
   setSessionModelResolver,
 } from '@/modules/websocket/services/chat-websocket.service.js';
@@ -94,5 +95,22 @@ test('mascot preference wins over stale client defaults, and other sessions hono
     assert.equal(sessionsDb.getSessionById(CARD_AGENT_SESSION)?.model ?? null, null);
     await send(CARD_AGENT_SESSION, { model: 'sonnet' });
     assert.equal(runs[2].options.model, 'sonnet');
+  });
+});
+
+test('a card conversation keeps the card model whatever model the composer sends', async () => {
+  await withGateway(async (send, runs) => {
+    const remove = addSessionModelOverrideResolver((sessionId) => (sessionId === CARD_AGENT_SESSION ? 'gpt-6-sol' : null));
+    try {
+      await send(CARD_AGENT_SESSION, { model: 'gpt-6.1-terra' });
+      assert.equal(runs[0].options.model, 'gpt-6-sol');
+      assert.equal(sessionsDb.getSessionById(CARD_AGENT_SESSION)?.model, 'gpt-6-sol');
+
+      // Other sessions are untouched.
+      await send(MASCOT_SESSION);
+      assert.equal(runs[1].options.model, 'opus');
+    } finally {
+      remove();
+    }
   });
 });

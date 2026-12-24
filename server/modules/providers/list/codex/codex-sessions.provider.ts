@@ -2248,15 +2248,6 @@ export class CodexSessionsProvider implements IProviderSessions {
       }
     }
 
-    if (raw.type === 'turn_complete') {
-      return [createNormalizedMessage({
-        id: baseId,
-        sessionId,
-        timestamp: ts,
-        provider: PROVIDER,
-        kind: 'complete',
-      })];
-    }
     if (raw.type === 'turn_failed') {
       return [createNormalizedMessage({
         id: baseId,

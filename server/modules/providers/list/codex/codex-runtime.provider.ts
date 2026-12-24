@@ -190,12 +190,6 @@ function transformCodexEvent(event: AnyRecord): AnyRecord {
         type: 'turn_started'
       };
 
-    case 'turn.completed':
-      return {
-        type: 'turn_complete',
-        usage: event.usage
-      };
-
     case 'turn.failed':
       return {
         type: 'turn_failed',
@@ -295,6 +289,7 @@ async function queryCodex(
   // the stream for brand-new sessions).
   let capturedSessionId = providerSessionId;
   let sessionCreatedSent = false;
+  let turnCompleted = false;
   let terminalFailure: { message: string } | null = null;
   // Codex surfaces API failures as streamed error items/turn.failed events, and
   // then the SDK also throws "Codex Exec exited with code N: <stderr>" once the
@@ -399,6 +394,17 @@ async function queryCodex(
         continue;
       }
 
+      // Only the runtime can close the run, after the SDK iterator exits.
+      // An earlier complete would suppress the final exit code in chatRunRegistry.
+      if (event.type === 'turn.completed') {
+        turnCompleted = true;
+        const tokenBudget = extractCodexTokenBudget(event);
+        if (tokenBudget) {
+          sendMessage(ws, createNormalizedMessage({ kind: 'status', text: 'token_budget', tokenBudget, sessionId: capturedSessionId || sessionId || null, provider: 'codex' }));
+        }
+        continue;
+      }
+
       const transformed = transformCodexEvent(event);
       if (transformed.type === 'error' || transformed.itemType === 'error') {
         errorSurfaced = true;
@@ -422,14 +428,6 @@ async function queryCodex(
           error: terminalFailure
         });
       }
-
-      // Extract and send token usage if available (normalized to match Claude format)
-      if (event.type === 'turn.completed') {
-        const tokenBudget = extractCodexTokenBudget(event);
-        if (tokenBudget) {
-          sendMessage(ws, createNormalizedMessage({ kind: 'status', text: 'token_budget', tokenBudget, sessionId: capturedSessionId || sessionId || null, provider: 'codex' }));
-        }
-      }
     }
 
     // Send the terminal completion event — skipped for aborted runs, whose
@@ -437,6 +435,9 @@ async function queryCodex(
     const runSession = activeCodexSessions.get(sessionKey() || '');
     const runAborted = runSession?.status === 'aborted' || abortController.signal.aborted;
     if (!runAborted) {
+      if (!turnCompleted && !terminalFailure) {
+        throw new Error('Codex stream ended without a turn result');
+      }
       sendMessage(ws, createCompleteMessage({
         provider: 'codex',
         sessionId: capturedSessionId || sessionId || null,

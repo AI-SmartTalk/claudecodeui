@@ -4,6 +4,10 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 
+import { Codex } from '@openai/codex-sdk';
+
+import { providerRuntimeService } from '@/modules/providers/index.js';
+import { chatRunRegistry } from '@/modules/websocket/index.js';
 import { closeConnection, initializeDatabase, kanbanDb, projectsDb, sessionsDb } from '@/modules/database/index.js';
 import { createKanbanAgentRunner, readKanbanRunOutcome } from '@/modules/kanban/services/kanban-agent.service.js';
 import type { KanbanAgentDependencies } from '@/modules/kanban/services/kanban-agent.service.js';
@@ -389,5 +393,58 @@ test('provider usage limits restore the launch column and keep the blocked indic
     assert.equal(result.column, 'review');
     assert.equal(result.agentStatus, 'blocked');
     assert.match(result.agentError ?? '', /429/);
+  });
+});
+
+test('Codex replay preserves failure, then resumes through AI check to review', async (t) => {
+  t.after(() => chatRunRegistry.clearAll());
+  await withIsolatedDatabase(async () => {
+    const { dependencies, turns } = createFakeDependencies({ autoFinishAiCheck: false });
+    dependencies.readRunOutcome = (id) => readKanbanRunOutcome(chatRunRegistry.replayEvents(id, 0));
+    setKanbanAgentRunner(createKanbanAgentRunner(dependencies));
+    const card = kanbanService.createCard(createProject(), {
+      title: 'Codex replay', description: '', column: 'todo', provider: 'codex', model: null, attachments: [],
+    });
+    let failed = true;
+    const thread = {
+      id: 'native-thread',
+      async runStreamed() {
+        return { events: (async function* () {
+          yield { type: 'thread.started', thread_id: 'native-thread' };
+          yield { type: 'turn.started' };
+          yield { type: 'item.completed', item: { type: 'agent_message', id: 'reply', text: 'Proof' } };
+          if (failed) yield { type: 'turn.failed', error: { message: 'Test failure' } };
+          else yield { type: 'turn.completed', usage: { input_tokens: 3, output_tokens: 2 } };
+        })() };
+      },
+    };
+    t.mock.method(Codex.prototype, 'startThread', () => thread);
+    const resume = t.mock.method(Codex.prototype, 'resumeThread', () => thread);
+    async function replay(index: number) {
+      const { input, resolve } = turns[index];
+      const id = input.sessionId;
+      const run = chatRunRegistry.startRun({
+        appSessionId: id, provider: 'codex', providerSessionId: index ? thread.id : null,
+        connection: null, userId: null,
+      });
+      assert.ok(run);
+      await providerRuntimeService.run('codex', input.content, { sessionId: id, model: 'gpt-5.4' }, run.writer);
+      const events = chatRunRegistry.replayEvents(id, 0);
+      assert.deepEqual(events.filter(e => e.kind === 'complete').map(e => e.exitCode), [failed ? 1 : 0]);
+      assert.equal(events.at(-1)?.kind, 'complete');
+      if (!failed) assert.equal(events.at(-2)?.text, 'token_budget');
+      resolve({ started: true, error: null });
+      await flush();
+      return kanbanService.getCard(card.id);
+    }
+    await kanbanService.startRun(card.id, { userId: 1 });
+    const first = await replay(0);
+    assert.equal(first.agentStatus, 'failed');
+    assert.equal(first.agentError, 'Test failure');
+    failed = false;
+    await kanbanService.startRun(card.id, { userId: 1, newSession: false });
+    assert.equal((await replay(1)).column, 'ai_test');
+    assert.equal((await replay(2)).column, 'review');
+    assert.equal(resume.mock.callCount(), 2);
   });
 });

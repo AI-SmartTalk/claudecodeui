@@ -20,6 +20,7 @@ for (const resumed of [false, true]) {
           capturedPrompt = prompt;
           return { events: (async function* () {
             yield { type: 'thread.started', thread_id: 'native-thread' };
+            yield { type: 'turn.completed' };
           })() };
         },
       } as unknown as Thread;
@@ -68,6 +69,7 @@ for (const command of ['', '  \n\t']) {
         capturedPrompt = prompt;
         return { events: (async function* () {
           yield { type: 'thread.started', thread_id: 'native-thread' };
+          yield { type: 'turn.completed' };
         })() };
       },
     } as unknown as Thread;
@@ -90,5 +92,33 @@ for (const command of ['', '  \n\t']) {
       { type: 'text', text: 'Please analyze the attached image(s).' },
       { type: 'local_image', path: imagePath },
     ]);
+  });
+}
+
+for (const lateError of [false, true]) {
+  test(`Codex rejects ${lateError ? 'an SDK exception after turn.completed' : 'EOF without a turn result'}`, async (t) => {
+    t.mock.method(Codex.prototype, 'startThread', () => ({
+      id: 'native-thread',
+      async runStreamed() {
+        return { events: (async function* () {
+          yield { type: 'thread.started', thread_id: 'native-thread' };
+          if (lateError) {
+            yield { type: 'turn.completed' };
+            throw new Error('SDK failed after turn');
+          }
+        })() };
+      },
+    }));
+    const messages: unknown[] = [];
+    await codexRuntime.run('test', { cwd: process.cwd() }, {
+      isWebSocketWriter: true, send: (message) => messages.push(message),
+    }, {
+      resolveProviderSessionId: () => null,
+      resolveResumeModel: async () => 'test-model',
+      getProviderModels: async () => ({ OPTIONS: [], DEFAULT: 'test-model' }),
+      normalizeMessage: () => [],
+      isProviderInstalled: async () => true,
+    });
+    assert.deepEqual(messages.filter((m: any) => m.kind === 'complete').map((m: any) => m.exitCode), [1]);
   });
 }

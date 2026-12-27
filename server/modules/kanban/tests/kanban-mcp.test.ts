@@ -9,6 +9,7 @@ import test from 'node:test';
 import express from 'express';
 
 import { closeConnection, initializeDatabase, kanbanDb, projectsDb } from '@/modules/database/index.js';
+import kanbanRoutes from '@/modules/kanban/kanban.routes.js';
 import kanbanMcpRoutes from '@/modules/kanban/kanban-mcp.routes.js';
 import { getKanbanMcpToken, kanbanMcpService, resolveProjectFromDirectory } from '@/modules/kanban/services/kanban-mcp.service.js';
 import { kanbanService } from '@/modules/kanban/services/kanban.service.js';
@@ -108,9 +109,10 @@ test('an agent comment can carry its screenshots as proof', async () => {
 /** Talks to the real MCP script over stdio, the way an agent CLI does. */
 test('the MCP script speaks JSON-RPC over stdio and reaches the board through the routes', async () => {
   await withIsolatedDatabase(async (workspace) => {
-    projectsDb.createProjectPath(workspace);
+    const projectId = projectsDb.createProjectPath(workspace)!.project!.project_id;
     const app = express();
     app.use(express.json());
+    app.use('/api/kanban', kanbanRoutes);
     app.use('/api/kanban-mcp', kanbanMcpRoutes);
     const server = app.listen(0);
     const port = (server.address() as AddressInfo).port;
@@ -150,16 +152,60 @@ test('the MCP script speaks JSON-RPC over stdio and reaches the board through th
       assert.equal((init.result.serverInfo as { name: string }).name, 'cloudcli-kanban');
       const list = await call(2, 'tools/list');
       assert.ok(list.result);
-      assert.ok((list.result.tools as Array<{ name: string }>).some((tool) => tool.name === 'kanban_create_card'));
+      const tools = list.result.tools as Array<{ name: string; inputSchema: { properties: { provider?: { enum: string[] } } } }>;
+      for (const name of ['kanban_create_card', 'kanban_update_card']) {
+        assert.ok(tools.find(tool => tool.name === name)?.inputSchema.properties.provider?.enum.includes('codex'));
+      }
+      // Same PATCH as the iOS project menu, followed by creation without an explicit agent.
+      const projectUrl = `http://127.0.0.1:${port}/api/kanban/projects/${projectId}`;
+      const saved = await fetch(`${projectUrl}/settings`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ defaultProvider: 'codex' }),
+      });
+      assert.equal(saved.status, 200);
+      const board = await (await fetch(`${projectUrl}/cards`)).json() as { data: { settings: { defaultProvider: string } } };
+      assert.equal(board.data.settings.defaultProvider, 'codex');
       const created = await call(3, 'tools/call', { name: 'kanban_create_card', arguments: { title: 'Depuis le MCP', description: 'ok' } });
       assert.ok(created.result);
       const text = (created.result.content as Array<{ text: string }>)[0].text;
-      assert.equal(JSON.parse(text).title, 'Depuis le MCP');
+      const card = JSON.parse(text);
+      assert.equal(card.title, 'Depuis le MCP');
+      assert.equal(card.provider, 'codex');
+      for (const [id, provider] of [[5, 'claude'], [6, 'codex']] as const) {
+        const updated = await call(id, 'tools/call', { name: 'kanban_update_card', arguments: { card: card.id, provider } });
+        assert.ok(updated.result);
+        assert.equal(JSON.parse((updated.result.content as Array<{ text: string }>)[0].text).provider, provider);
+        assert.equal(kanbanService.getCard(card.id).provider, provider);
+      }
       const failed = await call(4, 'tools/call', { name: 'kanban_get_card', arguments: { card: 'missing' } });
       assert.equal(failed.result?.isError, true);
     } finally {
       child.kill();
       server.close();
     }
+  });
+});
+
+test('MCP assigns Codex on create and update, clears stale models and honors the board default', async () => {
+  await withIsolatedDatabase(async (cwd) => {
+    const projectId = projectsDb.createProjectPath(cwd)!.project!.project_id;
+    await kanbanService.updateSettings(projectId, { defaultProvider: 'codex' });
+    const create = (args: Record<string, unknown>) =>
+      kanbanMcpService.callTool('kanban_create_card', { cwd, title: 'Test', ...args }) as { id: string; provider: string };
+    assert.equal(create({}).provider, 'codex');
+    const card = create({ provider: 'claude', model: 'opus' }).id;
+    const update = async (args: Record<string, unknown>) =>
+      await kanbanMcpService.callTool('kanban_update_card', { cwd, card, ...args }) as { provider: string; model: string | null };
+    await assert.rejects(update({ provider: 'unknown' }), /provider/);
+    assert.equal(kanbanService.getCard(card).model, 'opus');
+    const switched = await update({ provider: 'codex' });
+    assert.equal(switched.provider, 'codex');
+    assert.equal(switched.model, null);
+    assert.equal((await update({ model: 'gpt-5' })).model, 'gpt-5');
+    assert.equal((await update({ title: 'Renamed' })).model, 'gpt-5');
+    assert.equal((await update({ model: null })).model, null);
+    await kanbanService.updateSettings(projectId, { defaultProvider: 'claude' });
+    assert.equal(create({ provider: 'codex' }).provider, 'codex');
   });
 });

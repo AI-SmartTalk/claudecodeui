@@ -29,6 +29,17 @@ const COLUMN_SCHEMA = {
   description: 'Board column: backlog (not planned), todo (ready for an agent), in_progress, ai_test (the agent is verifying its own work), review (ready for the human to test), done.',
 };
 
+const PROVIDER_SCHEMA = {
+  type: 'string',
+  enum: ['claude', 'codex', 'cursor', 'opencode'],
+  description: 'Agent for this card. Use provider="codex" to assign Codex. Omit to use the board default on creation or keep the current agent on update.',
+};
+
+const MODEL_SCHEMA = {
+  type: ['string', 'null'],
+  description: 'Model for the chosen agent. Null resets to its default. Changing provider resets the previous model unless a new one is supplied.',
+};
+
 const CARD_REF_SCHEMA = {
   type: 'string',
   description: 'Card id, or the ticket key of an imported card (e.g. SHOP-42).',
@@ -51,7 +62,7 @@ const SCHEDULED_COLUMN_SCHEMA = {
 const tools: ToolDefinition[] = [
   {
     name: 'kanban_list_cards',
-    description: 'List the cards of the kanban board of the current project (id, ticket key, title, column, agent status, short description). Use it before creating cards to avoid duplicates.',
+    description: 'List the cards of the kanban board of the current project (id, ticket key, title, column, provider, model, agent status, short description). Use it before creating cards to avoid duplicates.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -74,7 +85,8 @@ const tools: ToolDefinition[] = [
         title: { type: 'string', description: 'Short imperative title (one line).' },
         description: { type: 'string', description: 'Markdown description of the work.' },
         column: COLUMN_SCHEMA,
-        model: { type: 'string', description: 'Optional model the agent should use for this card (e.g. opus, sonnet). Omit for the default.' },
+        provider: PROVIDER_SCHEMA,
+        model: MODEL_SCHEMA,
         scheduledAt: SCHEDULED_AT_SCHEMA,
         scheduledColumn: SCHEDULED_COLUMN_SCHEMA,
       },
@@ -83,7 +95,7 @@ const tools: ToolDefinition[] = [
   },
   {
     name: 'kanban_update_card',
-    description: 'Update a card: title, description, column or schedule (scheduledAt). Moving a card to in_progress launches its agent right away, in parallel with the other cards in progress (refused with a clear message when the project already runs its maximum of parallel agents). Moving a card to todo leaves it to the autopilot queue (one card at a time). Moving a card linked to Jira also moves its ticket. Moving a scheduled card by hand cancels its schedule.',
+    description: 'Update a card: provider (agent), model, title, description, column or schedule (scheduledAt). Moving a card to in_progress launches its agent right away, in parallel with the other cards in progress (refused with a clear message when the project already runs its maximum of parallel agents). Moving a card to todo leaves it to the autopilot queue (one card at a time). Moving a card linked to Jira also moves its ticket. Moving a scheduled card by hand cancels its schedule.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -91,6 +103,8 @@ const tools: ToolDefinition[] = [
         title: { type: 'string' },
         description: { type: 'string' },
         column: COLUMN_SCHEMA,
+        provider: PROVIDER_SCHEMA,
+        model: MODEL_SCHEMA,
         scheduledAt: SCHEDULED_AT_SCHEMA,
         scheduledColumn: SCHEDULED_COLUMN_SCHEMA,
       },

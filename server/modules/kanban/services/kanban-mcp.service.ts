@@ -4,7 +4,7 @@ import path from 'node:path';
 
 import { appConfigDb, kanbanDb, projectsDb } from '@/modules/database/index.js';
 import type { KanbanCardRow, KanbanColumnKey } from '@/modules/database/index.js';
-import { KANBAN_COLUMNS, kanbanService } from '@/modules/kanban/services/kanban.service.js';
+import { KANBAN_COLUMNS, KANBAN_PROVIDERS, kanbanService } from '@/modules/kanban/services/kanban.service.js';
 import { providerMcpService } from '@/modules/providers/index.js';
 import { getGlobalImageAssetsDir } from '@/shared/image-attachments.js';
 import { AppError, findApplicationRoot, formatScheduleTimeFr, getModuleDirectory } from '@/shared/utils.js';
@@ -77,6 +77,18 @@ function readColumn(value: unknown, fallback?: KanbanColumnKey): KanbanColumnKey
     throw new AppError(`column must be one of ${KANBAN_COLUMNS.join(', ')}.`, { code: 'INVALID_REQUEST_BODY', statusCode: 400 });
   }
   return value as KanbanColumnKey;
+}
+
+function readAgent(input: Record<string, unknown>) {
+  const { provider, model } = input;
+  if (provider !== undefined && (typeof provider !== 'string' || !KANBAN_PROVIDERS.includes(provider))) {
+    throw new AppError(`provider must be one of ${KANBAN_PROVIDERS.join(', ')}.`, { code: 'INVALID_REQUEST_BODY', statusCode: 400 });
+  }
+  if (model != null && typeof model !== 'string') {
+    throw new AppError('model must be a string or null.', { code: 'INVALID_REQUEST_BODY', statusCode: 400 });
+  }
+  const trimmed = model?.trim();
+  return { provider, model: model === undefined ? undefined : trimmed && trimmed !== 'default' ? trimmed : null };
 }
 
 function readText(value: unknown): string | undefined {
@@ -215,6 +227,8 @@ function summarize(card: KanbanCardRow) {
     key: card.external_key,
     title: card.title,
     column: card.column_key,
+    provider: card.provider,
+    model: card.model,
     agentStatus: card.agent_status,
     scheduledAt: card.scheduled_at,
     description: description.length > LIST_EXCERPT_LENGTH ? `${description.slice(0, LIST_EXCERPT_LENGTH)}…` : description,
@@ -261,19 +275,20 @@ export const kanbanMcpService = {
         }
         const now = new Date();
         const scheduledAt = readScheduledAt(input.scheduledAt, now);
+        const agent = readAgent(input);
         const created = kanbanService.createCard(projectId, {
           title: title.trim().slice(0, 300),
           description: readText(input.description) ?? '',
           column: readColumn(input.column, 'backlog') as KanbanColumnKey,
-          // No provider: the board's default agent.
-          model: readText(input.model)?.trim() ?? null,
+          provider: agent.provider,
+          model: agent.model ?? null,
           attachments: [],
           scheduledAt: scheduledAt ?? null,
           scheduledColumn: readScheduledColumn(input.scheduledColumn),
         });
         kanbanDb.addComment({ cardId: created.id, author: 'system', body: 'Carte créée par un agent.', delivered: true });
         const row = kanbanDb.getCard(created.id) as KanbanCardRow;
-        return { id: created.id, title: created.title, column: created.column, ...(row.scheduled_at ? describeSchedule(row, now) : {}) };
+        return { id: created.id, title: created.title, column: created.column, provider: created.provider, model: created.model, ...(row.scheduled_at ? describeSchedule(row, now) : {}) };
       }
       case 'kanban_update_card': {
         const card = findCard(projectId, input.card);
@@ -283,6 +298,7 @@ export const kanbanMcpService = {
         // Moving a card to in_progress launches its agent, hence the promise.
         const update = async () => {
           const updated = await kanbanService.updateCard(card.id, {
+            ...readAgent(input),
             title: readText(input.title)?.trim().slice(0, 300),
             description: typeof input.description === 'string' ? input.description : undefined,
             // "Schedule it for tonight" may come with column todo: the schedule moves it there, later.

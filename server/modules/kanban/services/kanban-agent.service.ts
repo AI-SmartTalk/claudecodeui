@@ -8,6 +8,8 @@ import type {
 } from '@/modules/database/index.js';
 import { AppError } from '@/shared/utils.js';
 
+import { createPracticeRunner, practice } from './project-practice.service.js';
+
 /**
  * How a finished run really ended, read from its event stream. A provider
  * reports most failures (including a usage limit) as events rather than by
@@ -489,6 +491,15 @@ export function createKanbanAgentRunner(dependencies: KanbanAgentDependencies) {
       result = { started: true, error: outcome.error };
     }
 
+    let needsCheck = true;
+    if (result.started && !result.error && card.column_key === 'in_progress') {
+      try {
+        const path = dependencies.getProjectPath(card.project_id);
+        if (path) needsCheck = practice.needsCheck(path);
+      } catch (error) {
+        result.error = (error as Error).message;
+      }
+    }
     if (!result.started || result.error) {
       if (!result.started) {
         // Never reached the agent: the comments it was carrying are still owed.
@@ -513,7 +524,7 @@ export function createKanbanAgentRunner(dependencies: KanbanAgentDependencies) {
     // and only then lands in "to test", autopilot or not: the author tests
     // with the agent's summary and proofs, then moves it to done.
     const doneColumn = card.column_key === 'in_progress'
-      ? 'ai_test' as const
+      ? needsCheck ? 'ai_test' as const : 'review' as const
       : card.column_key === 'ai_test' ? 'review' as const : undefined;
     const transitioned = kanbanDb.transitionAgentStatus(cardId, 'running', {
       agentStatus: 'idle',
@@ -668,6 +679,7 @@ export function createKanbanAgentRunner(dependencies: KanbanAgentDependencies) {
       );
     }
 
+    const guidance = practice.context(projectPath, card);
     const claimed = kanbanDb.claimUndeliveredUserComments(cardId, sessionId);
     const autopilot = Boolean(kanbanDb.getBoard(card.project_id).autopilot);
     // A blocked card resumes with the whole brief: its conversation may never
@@ -681,6 +693,8 @@ export function createKanbanAgentRunner(dependencies: KanbanAgentDependencies) {
         ? `${options.prompt}\n\n## Commentaires en attente sur la carte\n\n${describeComments(claimed)}`
         : options.prompt;
     }
+    const lastReview = kanbanDb.listComments(cardId).reverse().find(row => row.author === 'system' && row.body.startsWith('Test · '));
+    if (lastReview?.body.startsWith('Test · fail')) prompt += '\nDernier test à corriger\n' + lastReview.body;
     const attachments = [
       ...(isNew ? readAttachments(card.attachments) : []),
       ...claimed.flatMap((comment) => readAttachments(comment.attachments)),
@@ -710,7 +724,7 @@ export function createKanbanAgentRunner(dependencies: KanbanAgentDependencies) {
     const turn = Promise.resolve().then(() => dependencies.runTurn({
       sessionId,
       userId: options.userId,
-      content: prompt,
+      content: prompt + guidance,
       options: {
         ...(model ? { model } : {}),
         // Nobody is watching to approve tools: that is the whole point of the board.
@@ -1011,6 +1025,12 @@ export function createKanbanAgentRunner(dependencies: KanbanAgentDependencies) {
   }
 
   return {
+    practiceRunner: createPracticeRunner(dependencies),
+    guidanceForSession(sessionId: string) {
+      const card = kanbanDb.findCardBySession(sessionId);
+      const path = card && dependencies.getProjectPath(card.project_id);
+      return path && card ? practice.context(path, card) : '';
+    },
     startRun,
     assertParallelCapacity,
     stopRun,

@@ -275,6 +275,11 @@ export const api = {
       get(`/api/mascot/projects/${encodeURIComponent(projectId)}/session${cardId ? `?cardId=${encodeURIComponent(cardId)}` : ''}`),
   },
   kanban: {
+    practice: (id: string) => get(`/api/kanban/projects/${encodeURIComponent(id)}/practice`),
+    savePractice: (id: string, raw: string, previous: string) =>
+      post(`/api/kanban/projects/${encodeURIComponent(id)}/practice`, { raw, previous }),
+    review: (id: string, ids: string[], feedback: string) =>
+      post(`/api/kanban/projects/${encodeURIComponent(id)}/review`, { ids, feedback }),
     board: (projectId: string) =>
       get(`/api/kanban/projects/${encodeURIComponent(projectId)}/cards`),
     createCard: (projectId: string, body: {

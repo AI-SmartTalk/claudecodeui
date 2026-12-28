@@ -12,7 +12,7 @@ import { createKanbanMergeService } from '@/modules/kanban/services/kanban-merge
 import { createKanbanSyncService } from '@/modules/kanban/services/kanban-sync.service.js';
 import { setKanbanAgentRunner, setKanbanRuntime } from '@/modules/kanban/services/kanban.service.js';
 import { providerModelsService, sessionSynchronizerService, sessionsService } from '@/modules/providers/index.js';
-import { addSessionBypassPermissionsResolver, addSessionModelOverrideResolver, chatRunRegistry, runDetachedChatTurn } from '@/modules/websocket/index.js';
+import { setChatTurnContext, addSessionBypassPermissionsResolver, addSessionModelOverrideResolver, chatRunRegistry, runDetachedChatTurn } from '@/modules/websocket/index.js';
 import type { ProviderRuntimeGateway } from '@/modules/websocket/index.js';
 import type { LLMProvider, NormalizedMessage } from '@/shared/types.js';
 
@@ -221,6 +221,7 @@ export async function initializeKanbanAgents(runtime: ProviderRuntimeGateway): P
     return card.model?.trim() || sessionsDb.getSessionById(sessionId)?.model?.trim() || null;
   });
 
+  setChatTurnContext(runner.guidanceForSession);
   setKanbanAgentRunner(runner);
   setKanbanRuntime({
     sync,

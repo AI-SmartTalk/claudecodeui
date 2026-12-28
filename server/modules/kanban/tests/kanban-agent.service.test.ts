@@ -1,5 +1,6 @@
+import { execFileSync } from 'node:child_process';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -12,6 +13,8 @@ import { closeConnection, initializeDatabase, kanbanDb, projectsDb, sessionsDb }
 import { createKanbanAgentRunner, readKanbanRunOutcome } from '@/modules/kanban/services/kanban-agent.service.js';
 import type { KanbanAgentDependencies } from '@/modules/kanban/services/kanban-agent.service.js';
 import { kanbanService, setKanbanAgentRunner } from '@/modules/kanban/services/kanban.service.js';
+
+import { practice } from '../services/project-practice.service.js';
 
 async function withIsolatedDatabase(runTest: () => Promise<void>): Promise<void> {
   const previousDatabasePath = process.env.DATABASE_PATH;
@@ -446,5 +449,98 @@ test('Codex replay preserves failure, then resumes through AI check to review', 
     assert.equal((await replay(1)).column, 'ai_test');
     assert.equal((await replay(2)).column, 'review');
     assert.equal(resume.mock.callCount(), 2);
+  });
+});
+
+test('two projects: invalid configuration, four test paths, partial failure and consent-scoped live learning', async () => {
+  await withIsolatedDatabase(async () => {
+    const base = path.dirname(process.env.DATABASE_PATH!);
+    const dir = await mkdtemp(path.join(base, 'first'));
+    const first = projectsDb.createProjectPath(dir).project!.project_id;
+    const secondDir = await mkdtemp(path.join(base, 'second'));
+    for (const repo of [dir, secondDir]) execFileSync('git', ['init', '-q', repo]);
+    const second = projectsDb.createProjectPath(secondDir).project!.project_id;
+    const { dependencies, turns } = createFakeDependencies({ autoFinishAiCheck: false });
+    const runner = createKanbanAgentRunner(dependencies);
+    setKanbanAgentRunner(runner);
+    const create = (column: 'review' | 'todo' | 'done', project = first) => kanbanService.createCard(project, {
+      title: 'Filtre des notifications', description: '', column, provider: 'claude', model: null, attachments: [],
+    }).id;
+    const configure = (aiTest: boolean, mode: string) => practice.update(first, JSON.stringify({
+      aiTest, mode, rules: ['Règle privée au projet'],
+    }), practice.inspect(first).raw);
+    assert.equal(practice.inspect(second).config?.aiTest, true);
+    await writeFile(path.join(dir, '.maestro.json'), '{"aiTest":"no"}');
+    assert.match(practice.inspect(first).error!, /aiTest/);
+    const other = create('review');
+    const finish = async () => {
+      await flush();
+      const turn = turns.shift()!;
+      turn.resolve({ started: true, error: null });
+      await flush();
+      return turn.input;
+    };
+    for (const aiTest of [true, false]) {
+      for (const mode of ['guided', 'batch']) {
+        configure(aiTest, mode);
+        const id = create('todo');
+        await runner.startRun(id, { userId: 1 });
+        assert.match((await finish()).content, /Règle privée/);
+        if (aiTest) assert.match((await finish()).content, /Phase de test IA/);
+        assert.equal(kanbanDb.getCard(id)?.column_key, 'review');
+        const ids = mode === 'guided' ? [id] : [id, other];
+        dependencies.readLastAssistantMessage = async () => JSON.stringify(ids.map((id, i) => ({
+          id, status: i ? 'fail' : 'pass', proof: 'npm test', next: 'Corriger le filtre',
+        })));
+        const review = runner.practiceRunner.review(first, ids, 'Retour écran', 1);
+        assert.match((await finish()).content, /Retour écran/);
+        assert.equal((await review).length, ids.length);
+        assert.equal(kanbanDb.getCard(other)?.column_key, 'review');
+        assert.equal(kanbanDb.getCard(id)?.column_key, 'review');
+      }
+    }
+    assert.ok(kanbanDb.listComments(other).some(row => row.body.includes('Test · fail')));
+    dependencies.readLastAssistantMessage = async () => '[]';
+    const broken = assert.rejects(runner.practiceRunner.review(first, [other], '', 1), /ambigus/);
+    await finish();
+    await broken;
+    assert.equal(kanbanDb.getCard(other)?.column_key, 'review');
+    const active = create('todo');
+    await runner.startRun(active, { userId: 1 });
+    const session = (await finish()).sessionId;
+    const ignored = create('done');
+    await runner.practiceRunner.decide(first, ignored, 'ignore', 1);
+    assert.equal(turns.length, 0);
+    dependencies.readLastAssistantMessage = async () => JSON.stringify({
+      context: 'notifications', steps: 'Isoler les filtres', pitfalls: 'Cache périmé', checks: 'npm test',
+    });
+    for (let i = 0; i < 2; i++) {
+      const accepted = create('done');
+      const learned = runner.practiceRunner.decide(first, accepted, 'learn', 1);
+      await finish();
+      await learned;
+      assert.equal(kanbanDb.getCard(accepted)?.column_key, 'done');
+    }
+    const unsafe = create('done');
+    dependencies.readLastAssistantMessage = async () => JSON.stringify({
+      context: 'notifications', steps: 'Contact a@example.com', pitfalls: 'Cache', checks: 'npm test',
+    });
+    const refused = assert.rejects(runner.practiceRunner.decide(first, unsafe, 'learn', 1), /privée/);
+    await finish();
+    await refused;
+    assert.equal(practice.choices(first)[unsafe], undefined);
+    assert.doesNotMatch(practice.inspect(first).raw, /example.com/);
+    assert.equal(practice.choices(first)[ignored], 'ignore');
+    assert.equal(practice.inspect(first).config?.lessons[0].sources.length, 2);
+    assert.match(runner.guidanceForSession(session), /Cache périmé/);
+    await runner.startRun(active, { userId: 1 });
+    const resumed = await finish();
+    assert.equal(resumed.sessionId, session);
+    assert.match(resumed.content, /Cache périmé/);
+    await runner.startRun(create('todo'), { userId: 1 });
+    assert.match((await finish()).content, /Cache périmé/);
+    await runner.startRun(create('todo', second), { userId: 1 });
+    assert.doesNotMatch((await finish()).content, /Cache périmé|Règle privée/);
+    await finish();
   });
 });

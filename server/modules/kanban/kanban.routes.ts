@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import express from 'express';
 import type { Request, Response } from 'express';
 
@@ -12,6 +13,8 @@ import { kanbanActivityService } from '@/modules/kanban/services/kanban-activity
 import { kanbanDigestService } from '@/modules/kanban/services/kanban-digest.service.js';
 import type { KanbanCardUpdateInput } from '@/modules/kanban/services/kanban.service.js';
 import { AppError, asyncHandler, createApiSuccessResponse } from '@/shared/utils.js';
+
+import { practice } from './services/project-practice.service.js';
 
 type AuthenticatedRequest = Request & { user?: { id?: number | string } };
 
@@ -159,6 +162,32 @@ function readLimit(value: unknown): number | null {
 }
 
 const router = express.Router();
+
+router.get('/projects/:projectId/practice', asyncHandler(async (req, res) => {
+  res.json(createApiSuccessResponse(practice.inspect(readParam(req, 'projectId'))));
+}));
+
+router.post('/projects/:projectId/practice', asyncHandler(async (req, res) => {
+  const { raw, previous } = readBody(req);
+  if (typeof raw !== 'string' || typeof previous !== 'string') throw invalid('Fichier et version précédente requis.');
+  res.json(createApiSuccessResponse(practice.update(readParam(req, 'projectId'), raw, previous)));
+}));
+
+router.get('/projects/:projectId/learning', asyncHandler(async (req, res) => {
+  res.json(createApiSuccessResponse(practice.choices(readParam(req, 'projectId'))));
+}));
+
+router.post('/projects/:projectId/learning', asyncHandler(async (req, res) => {
+  const { cardId, choice } = readBody(req);
+  if (typeof cardId !== 'string' || !cardId || (choice !== 'ignore' && choice !== 'learn')) throw invalid('Décision invalide.');
+  res.json(createApiSuccessResponse(await kanbanService.practiceRunner.decide(readParam(req, 'projectId'), cardId, choice, readUserId(req))));
+}));
+
+router.post('/projects/:projectId/review', asyncHandler(async (req, res) => {
+  const body = z.object({ ids: z.array(z.string().min(1)).min(1).max(20), feedback: z.string().max(4000) }).safeParse(readBody(req));
+  if (!body.success || new Set(body.data.ids).size !== body.data.ids.length) throw invalid('Sélectionnez 1 à 20 cartes distinctes et limitez le retour à 4000 caractères.');
+  res.json(createApiSuccessResponse(await kanbanService.practiceRunner.review(readParam(req, 'projectId'), body.data.ids, body.data.feedback, readUserId(req))));
+}));
 
 router.get(
   '/projects/:projectId/cards',

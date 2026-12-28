@@ -171,6 +171,13 @@ export function setSessionSystemPromptResolver(resolver: SessionSystemPromptReso
   sessionSystemPromptResolver = resolver;
 }
 
+let turnContext: ((sessionId: string) => string) | undefined;
+
+/** Kanban refreshes project guidance on direct chat turns, including resumed sessions. */
+export function setChatTurnContext(resolver: (sessionId: string) => string) {
+  turnContext = resolver;
+}
+
 type SessionAllowedToolsResolver = (sessionId: string) => string[] | null;
 
 let sessionAllowedToolsResolver: SessionAllowedToolsResolver | null = null;
@@ -385,7 +392,8 @@ async function dispatchRun(
     // be taken back. Inside the try so a rewind that throws still releases the
     // run instead of leaving the session processing forever.
     await beforeRun?.(run);
-    await dependencies.runtime.run(provider, command, runtimeOptions, run.writer);
+    const guidance = ws ? turnContext?.(sessionId) ?? '' : '';
+    await dependencies.runtime.run(provider, command + guidance, runtimeOptions, run.writer);
   } catch (error) {
     failure = error instanceof Error ? error.message : String(error);
     console.error(`[Chat] Provider runtime "${provider}" failed`, { sessionId, error: failure });

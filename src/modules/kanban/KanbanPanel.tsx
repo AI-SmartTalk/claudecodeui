@@ -9,6 +9,7 @@ import type { KanbanCard, KanbanColumnKey, LLMProvider, Project } from '@/shared
 import { formatRelativeTime } from '@/shared/utils';
 import { useUiPreferences } from '@/shared/context/UiPreferencesContext';
 import { MascotGreeting, useMascotGreeting } from '@/modules/mascot';
+import { ProjectPractice } from '@/modules/kanban/ProjectPractice';
 import KanbanAgentActivity from '@/modules/kanban/KanbanAgentActivity';
 import KanbanCardTile, { KANBAN_CARD_DRAG_TYPE } from '@/modules/kanban/KanbanCardTile';
 import KanbanCardDialog from '@/modules/kanban/modals/KanbanCardDialog';
@@ -50,7 +51,7 @@ const EMPTY_HINTS: Record<KanbanColumnKey, string> = {
   todo: 'What the agent should pick up next.',
   in_progress: 'Cards the agent is working on.',
   ai_test: 'The agent is checking its own work — not ready for you yet.',
-  review: 'Checked by the agent — your turn to test.',
+  review: 'Your turn to test.',
   done: 'Tested and validated.',
 };
 
@@ -277,6 +278,7 @@ export function KanbanPanel({ selectedProject, isVisible, board, onAskMascot, on
             <option key={key} value={key}>{KANBAN_PROVIDER_LABELS[key]}</option>
           ))}
         </select>
+        <ProjectPractice key={projectId} projectId={projectId} cards={cards} openCard={cardId => setDialogTarget({ cardId })} move={moveCard} />
         <Button type="button" variant={selectionMode ? 'default' : 'outline'} size="sm" onClick={() => (selectionMode ? exitSelection() : setSelectionMode(true))} aria-pressed={selectionMode}>
           <CheckSquare /> <span className="hidden sm:inline">{selectionMode ? t('kanban.select.finish', { defaultValue: 'Done' }) : t('kanban.select.start', { defaultValue: 'Select' })}</span>
         </Button>

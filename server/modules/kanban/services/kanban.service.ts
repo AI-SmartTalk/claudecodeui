@@ -395,6 +395,7 @@ function requireRunner(): KanbanAgentRunner {
  * which the server installs at boot with `setKanbanAgentRunner`.
  */
 export const kanbanService = {
+  get practiceRunner() { return requireRunner().practiceRunner; },
   listBoard(projectId: string): {
     columns: KanbanColumnKey[];
     cards: KanbanCardDto[];
@@ -416,7 +417,7 @@ export const kanbanService = {
         card,
         sessionsByCard.get(card.id) ?? [],
         commentCounts.get(card.id) ?? 0,
-        card.column_key === 'review' ? latestAgentReplyOf(comments) : null,
+        latestAgentReplyOf(comments),
         proofsOf(comments),
       );
     });

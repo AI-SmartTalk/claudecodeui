@@ -492,6 +492,11 @@ test('two projects: invalid configuration, four test paths, partial failure and 
         dependencies.readLastAssistantMessage = async () => JSON.stringify(ids.map((id, i) => ({
           id, status: i ? 'fail' : 'pass', proof: 'npm test', next: 'Corriger le filtre',
         })));
+        if (mode === 'guided') {
+          const firstStep = runner.practiceRunner.review(first, ids, '', 1);
+          await finish();
+          assert.equal((await firstStep)[0].status, 'waiting');
+        }
         const review = runner.practiceRunner.review(first, ids, 'Retour écran', 1);
         assert.match((await finish()).content, /Retour écran/);
         assert.equal((await review).length, ids.length);
@@ -516,11 +521,37 @@ test('two projects: invalid configuration, four test paths, partial failure and 
     });
     for (let i = 0; i < 2; i++) {
       const accepted = create('done');
+      if (i === 0) {
+        await writeFile(path.join(dir, 'notifications.txt'), 'Filtre par projet');
+        execFileSync('git', ['add', 'notifications.txt'], { cwd: dir });
+        execFileSync('git', ['-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.org',
+          'commit', '-q', '-m', 'Corriger les filtres de notification'], { cwd: dir });
+        const workBranch = execFileSync('git', ['branch', '--show-current'], { cwd: dir, encoding: 'utf8' }).trim();
+        kanbanDb.updateCard(accepted, { workBranch });
+      }
       const learned = runner.practiceRunner.decide(first, accepted, 'learn', 1);
-      await finish();
+      for (let retry = 0; !turns.length && retry < 100; retry++) await flush();
+      const analysis = await finish();
+      if (i === 0) {
+        assert.match(analysis.content, /Corriger les filtres de notification/);
+        assert.doesNotMatch(analysis.content, /fixture@example/);
+      }
       await learned;
       assert.equal(kanbanDb.getCard(accepted)?.column_key, 'done');
     }
+    // A real detached turn can finish before the history indexer sees its session.
+    dependencies.readRunOutcome = () => readKanbanRunOutcome([
+      { kind: 'text', role: 'assistant', content: JSON.stringify({
+        context: 'Recherche catalogue', steps: 'Trier', pitfalls: 'Pagination', checks: 'Comparer les pages',
+      }) },
+      { kind: 'complete', exitCode: 0 },
+    ]);
+    dependencies.readLastAssistantMessage = async () => null;
+    const unindexed = runner.practiceRunner.decide(first, create('done'), 'learn', 1);
+    await finish();
+    await unindexed;
+    assert.equal(practice.inspect(first).config?.lessons[1].context, 'Recherche catalogue');
+    delete dependencies.readRunOutcome;
     const unsafe = create('done');
     dependencies.readLastAssistantMessage = async () => JSON.stringify({
       context: 'notifications', steps: 'Contact a@example.com', pitfalls: 'Cache', checks: 'npm test',

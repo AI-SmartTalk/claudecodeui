@@ -1,6 +1,8 @@
+import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { lstatSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
+import { promisify } from 'node:util';
 
 import { z } from 'zod';
 
@@ -12,13 +14,33 @@ import type { KanbanAgentDependencies } from './kanban-agent.service.js';
 
 const filename = '.maestro.json';
 const privateData =
-  /@|https?:|(?:Users|home)\/|\b(?:password|passwd|secret|token|authorization|apikey|private key|sk[-_]|ghp_|AKIA|api[_-]?key|mot de passe|bearer)\b|[\w-]{32,}|(?:\d[ .()-]*){9}|\b(?:\d{1,3}\.){3}\d{1,3}\b/i;
+  /@|https?:|\b(?:sk[-_]|ghp_|AKIA)[\w-]{6,}|(?:Users|home)\/|\b(?:password|passwd|secret|token|authorization|apikey|private key|api[_-]?key|mot de passe|bearer)\b|[\w-]{32,}|(?:\d[ .()-]*){9}|\b(?:\d{1,3}\.){3}\d{1,3}\b/i;
 // Remove whole sensitive lines before sending card history for distillation.
 function redact(text: string) {
   return text
     .split(/\r?\n/)
     .filter((line) => !privateData.test(line))
     .join('\n');
+}
+
+// Keep commit candidates local to the project and the card's lifetime. Do not copy raw diffs or authors.
+async function changeSummary(path: string, card: KanbanCardRow) {
+  if (!card.work_branch) return '';
+  const dates = [`--since=${card.created_at} UTC`];
+  if (card.column_changed_at) dates.push(`--until=${card.column_changed_at} UTC`);
+  try {
+    const { stdout } = await promisify(execFile)('git', [
+      'log', '--no-ext-diff', '--no-textconv', '--format=%h %s', '--stat', '-12', ...dates,
+      '--end-of-options', 'refs/heads/' + card.work_branch, '--', '.',
+    ], {
+      cwd: path, timeout: 5000, maxBuffer: 128000,
+      env: { ...process.env, GIT_CEILING_DIRECTORIES: dirname(path), GIT_TERMINAL_PROMPT: '0' },
+    });
+    return redact(stdout).slice(0, 6000);
+  } catch {
+    // The branch can already be deleted or the repository unavailable.
+    return '';
+  }
 }
 
 const line = z.string().trim().min(1).max(500);
@@ -167,10 +189,12 @@ export function createPracticeRunner(deps: KanbanAgentDependencies) {
   async function analyze(cards: KanbanCardRow[], userId: number | null, instruction: string, learn: boolean) {
     const card = cards[0];
     const path = root(card.project_id);
+    const commits = learn ? await changeSummary(path, card) : undefined;
     const records = cards.map((row) => ({
       id: row.id,
       title: redact(row.title),
       request: redact(row.description).slice(0, 8000),
+      commits,
       branch: redact(row.work_branch ?? ''),
       history: kanbanDb
         .listComments(row.id)
@@ -194,7 +218,7 @@ export function createPracticeRunner(deps: KanbanAgentDependencies) {
     const outcome = deps.readRunOutcome?.(sessionId);
     if (!result.started || result.error || outcome?.error || outcome?.usageLimit)
       invalid(result.error || outcome?.error || 'Analyse interrompue.');
-    const reply = await deps.readLastAssistantMessage(sessionId);
+    const reply = outcome?.finalReply ?? (await deps.readLastAssistantMessage(sessionId));
     try {
       return JSON.parse(reply?.trim().replace(/^\x60{3}(?:json)?|\x60{3}$/g, '') ?? '') as unknown;
     } catch {
@@ -216,7 +240,7 @@ export function createPracticeRunner(deps: KanbanAgentDependencies) {
           const answer = await analyze(
             [card],
             userId,
-            'Analyse demande, retours, changements git de la branche et tests réellement attestés. Ne déduis aucun succès absent. Généralise sans nom, donnée personnelle, chemin privé, secret ou identifiant. Retourne {context,steps,pitfalls,checks}, quatre chaînes courtes. Inclus dans context les mots clés de la demande. Pour un doublon reprends le contexte exact et fusionne avec cette mémoire : ' +
+            'Analyse la demande, les retours et les tests attestés. Consulte git show en lecture seule sur les commits pertinents pour identifier les changements réels. Écarte les changements sans rapport avec la carte. Ne déduis aucun succès absent. Généralise sans nom, donnée personnelle, chemin privé, secret ou identifiant. Retourne {context,steps,pitfalls,checks}, quatre chaînes courtes. Inclus dans context les mots clés de la demande. Pour un doublon reprends le contexte exact et fusionne avec cette mémoire : ' +
               JSON.stringify(
                 existing.map(({ context, steps, pitfalls, checks }) => ({ context, steps, pitfalls, checks })),
               ),
@@ -275,6 +299,11 @@ export function createPracticeRunner(deps: KanbanAgentDependencies) {
           invalid('Résultats absents ou ambigus.');
         if (ids.some((id) => kanbanDb.getCard(id)?.column_key !== 'review'))
           invalid('Une carte a changé de colonne. Relancez la revue.');
+        // A provider can report success before the reviewer has tried the suggested step.
+        if (!batch && !feedback.trim() && results.data[0].status === 'pass') {
+          results.data[0].status = 'waiting';
+          results.data[0].next = 'Vérifiez le résultat sur votre appareil et envoyez votre retour.';
+        }
         for (const row of results.data) note(row.id, `Test · ${row.status}\n${row.proof}\n${row.next}`);
         return results.data;
       } catch (error) {

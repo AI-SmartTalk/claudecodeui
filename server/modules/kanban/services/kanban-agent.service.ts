@@ -16,6 +16,8 @@ import { createPracticeRunner, practice } from './project-practice.service.js';
  * throwing, so the turn's own promise resolves as if all went well.
  */
 export type KanbanRunOutcome = {
+  /** Final assistant event, available before the transcript has been indexed. */
+  finalReply?: string;
   /** The run failed (non-zero exit, error event); null when it completed. */
   error: string | null;
   /** Set when the failure is the provider's usage limit; `resetAt` is ISO 8601 or null when unknown. */
@@ -48,6 +50,7 @@ export function readKanbanRunOutcome(events: Array<{
     error: failed ? (errors.at(-1) ?? (complete?.aborted
       ? 'Session interrompue avant la fin du travail.'
       : "L'agent ne s'est pas terminé avec succès.")) : null,
+    ...(finalReply && !failed ? { finalReply } : {}),
     usageLimit: detectUsageLimit({ errors, finalReply, failed }, new Date()),
   };
 }
@@ -540,7 +543,7 @@ export function createKanbanAgentRunner(dependencies: KanbanAgentDependencies) {
 
     let reply: string | null = null;
     try {
-      reply = await dependencies.readLastAssistantMessage(sessionId);
+      reply = outcome.finalReply ?? await dependencies.readLastAssistantMessage(sessionId);
     } catch {
       // The card still moves on; the conversation link is there to read it.
     }

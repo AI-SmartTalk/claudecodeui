@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { SlidersHorizontal } from 'lucide-react';
+import { FlaskConical, Layers, MessagesSquare, SlidersHorizontal } from 'lucide-react';
 
 import { api, readApiJson } from '@/shared/api';
 import type { KanbanCard, KanbanColumnKey } from '@/shared/types';
@@ -11,6 +11,18 @@ type Practice = {
   config?: { aiTest: boolean; mode: 'guided' | 'batch'; lessons: { context: string; sources: string[] }[] };
 };
 type Result = { id: string; status: 'pass' | 'fail' | 'waiting'; proof: string; next: string };
+
+// The form and the JSON editor share one draft. Never replace a broken file with defaults.
+function readDraft(raw: string): Record<string, unknown> | null {
+  try {
+    const value: unknown = JSON.parse(raw);
+    return value !== null && typeof value === 'object' && !Array.isArray(value)
+      ? (value as Record<string, unknown>)
+      : null;
+  } catch {
+    return null;
+  }
+}
 
 /** KanbanPanel opens this project's versioned rules and interactive review. */
 export function ProjectPractice({
@@ -40,9 +52,17 @@ export function ProjectPractice({
   const [busy, setBusy] = useState(false);
   // Keep transport and configuration failures visible until retry.
   const [error, setError] = useState('');
+  const dirty = saved && saved.raw !== draft;
+  const settings = readDraft(draft);
+  const aiTest = settings?.aiTest ?? true;
+  const mode = settings?.mode ?? 'guided';
   const batch = saved?.config?.mode === 'batch';
   const review = cards.filter((card) => card.column === 'review');
   const selected = ids.filter((id) => review.some((card) => card.id === id));
+
+  function patchDraft(change: { aiTest: boolean } | { mode: 'guided' | 'batch' }) {
+    if (settings) setDraft(JSON.stringify({ ...settings, ...change }, null, 2) + '\n');
+  }
 
   async function perform(action: () => Promise<void>) {
     setBusy(true);
@@ -87,7 +107,7 @@ export function ProjectPractice({
         title="Tests et mémoire"
         onClick={() => {
           dialog.current?.showModal();
-          if (!busy) load();
+          if (!busy && !dirty) load();
         }}
       >
         <SlidersHorizontal />
@@ -109,17 +129,59 @@ export function ProjectPractice({
           </p>
         )}
         <fieldset disabled={busy} className="mt-4 space-y-4 text-sm">
-          {saved?.config && (
-            <p className="rounded-lg bg-muted p-3">
-              Test IA {saved.config.aiTest ? 'activé' : 'désactivé'} ·{' '}
-              {batch ? 'Par lot' : 'Accompagné, carte par carte'}
-            </p>
+          {settings && (
+            <section className="space-y-4">
+              <label className="flex cursor-pointer items-center gap-3 rounded-xl bg-muted/60 p-4">
+                <FlaskConical className="h-5 w-5 shrink-0 text-primary" />
+                <span className="flex-1">
+                  <span className="block font-semibold">Test IA</span>
+                  <span className="text-muted-foreground">
+                    L’agent vérifie son travail avant le passage dans « À tester ».
+                  </span>
+                </span>
+                <input
+                  aria-label="Test IA"
+                  type="checkbox"
+                  role="switch"
+                  checked={aiTest === true}
+                  onChange={(event) => patchDraft({ aiTest: event.target.checked })}
+                  className="h-6 w-11 shrink-0 cursor-pointer appearance-none rounded-full bg-muted-foreground/50 p-1 transition-colors before:block before:h-4 before:w-4 before:rounded-full before:bg-white before:transition-transform checked:bg-primary checked:before:translate-x-5"
+                />
+              </label>
+              <fieldset className="grid gap-3 sm:grid-cols-2">
+                <legend className="mb-2 font-semibold">Comment tester avec l’agent ?</legend>
+                {(
+                  [
+                    ['guided', 'Accompagné', 'Avancez étape par étape sur une carte.', MessagesSquare],
+                    ['batch', 'Par lot', 'Partagez les vérifications entre plusieurs cartes.', Layers],
+                  ] as const
+                ).map(([key, title, description, Icon]) => (
+                  <label
+                    key={key}
+                    className={`flex cursor-pointer items-start gap-3 rounded-xl border p-4 ${mode === key ? 'border-primary bg-primary/5' : 'hover:bg-muted/50'}`}
+                  >
+                    <Icon className="h-5 w-5 shrink-0 text-primary" />
+                    <span className="flex-1">
+                      <span className="block font-medium">{title}</span>
+                      <span className="text-muted-foreground">{description}</span>
+                    </span>
+                    <input
+                      type="radio"
+                      name="practice-mode"
+                      aria-label={title}
+                      checked={mode === key}
+                      onChange={() => patchDraft({ mode: key })}
+                    />
+                  </label>
+                ))}
+              </fieldset>
+            </section>
           )}
           {saved && (
             <details open={!saved.config}>
               <summary className="cursor-pointer font-medium">Règles et leçons · .maestro.json</summary>
               <p className="my-2 text-muted-foreground">
-                aiTest accepte true ou false. Utilisez guided pour avancer ensemble ou batch pour mutualiser les tests.
+                Les règles et leçons de ce dépôt seront relues au prochain échange.
               </p>
               {saved.config?.lessons?.map((lesson, index) => (
                 <div key={index} className="mb-2">
@@ -147,15 +209,25 @@ export function ProjectPractice({
                 value={draft}
                 onChange={(event) => setDraft(event.target.value)}
               />
-              <Button size="sm" disabled={draft === saved.raw} onClick={() => load(true)}>
-                Enregistrer
-              </Button>
-              <Button size="sm" variant="ghost" onClick={() => load()}>
-                Recharger
-              </Button>
+              {!dirty && (
+                <Button size="sm" variant="ghost" onClick={() => load()}>
+                  Recharger
+                </Button>
+              )}
             </details>
           )}
-          {saved?.config && (
+          {dirty && (
+            <div className="flex flex-wrap items-center gap-2 rounded-lg bg-muted p-3">
+              <span className="flex-1">Modifications non enregistrées</span>
+              <Button size="sm" variant="ghost" onClick={() => load()}>
+                Annuler
+              </Button>
+              <Button size="sm" onClick={() => load(true)}>
+                Enregistrer
+              </Button>
+            </div>
+          )}
+          {saved?.config && !dirty && (
             <>
               <h3 className="font-semibold">À tester · {review.length}</h3>
               {review.map((card) => {
@@ -210,7 +282,7 @@ export function ProjectPractice({
                     placeholder={batch ? 'Consignes communes' : 'Votre retour sur l’étape'}
                     onChange={(event) => setFeedback(event.target.value)}
                   />
-                  <Button disabled={!selected.length || draft !== saved.raw} onClick={run}>
+                  <Button disabled={!selected.length} onClick={run}>
                     {batch ? `Lancer le lot · ${selected.length}` : feedback ? 'Envoyer le retour' : 'Guider le test'}
                   </Button>
                 </>

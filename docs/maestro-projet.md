@@ -1,6 +1,6 @@
 # Tests et mémoire d’un projet
 
-Dans le tableau Kanban web, ouvrir **Tests et mémoire**, puis **Règles et leçons**. Modifier le JSON et enregistrer. L’écriture remplace atomiquement `.maestro.json` à la racine du dépôt. En cas de conflit, conserver son brouillon ailleurs avant de recharger. Ajouter ce fichier à Git et relire le diff avant de le partager. Maestro ne fait aucun commit automatique de la mémoire.
+Dans le tableau Kanban web, ouvrir **Tests et mémoire**, activer ou désactiver **Test IA**, puis choisir **Accompagné** ou **Par lot** et cliquer sur **Enregistrer**. Pour modifier les consignes ou une leçon, ouvrir **Règles et leçons** et éditer le JSON. Les deux vues partagent le même brouillon. L’écriture remplace atomiquement `.maestro.json` à la racine du dépôt. En cas de conflit, conserver son brouillon ailleurs avant de recharger. Ajouter ce fichier à Git et relire le diff avant de le partager. Maestro ne fait aucun commit automatique de la mémoire.
 
 Sans fichier, Test IA reste actif et la revue manuelle habituelle reste disponible. Chaque clé est facultative. Voici les valeurs par défaut.
 

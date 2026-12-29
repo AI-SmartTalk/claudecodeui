@@ -18,6 +18,20 @@ Sans fichier, Test IA reste actif et la revue manuelle habituelle reste disponib
 - `batch` permet de cocher jusqu’à 20 cartes d’un projet. Sélectionner des cartes testables sur le même état du dépôt. Un agent unique, celui de la première carte sélectionnée, exécute les contrôles communs puis rend une preuve et une suite par carte. Les résultats restent dans les commentaires. Un résultat manquant ou ambigu invalide le rapport. Seul un clic explicite valide une carte réussie. **Reprendre avec l’agent** remet la carte en cours avec le dernier échec.
 - `rules` contient au plus 40 consignes de 1 à 500 caractères. Exemple : `["Tester la navigation au clavier avant livraison."]`. Ne partager que des instructions de confiance. Les agents de test peuvent exécuter des commandes dans le projet.
 
+## Sur iPhone
+
+Dans un projet, ouvrir **Kanban → … → Tests et mémoire** à côté d’**Apprentissage**. Modifier **Test IA automatique** puis toucher **Enregistrer**. Si le test est désactivé, le travail réussi passe directement dans **À tester**. Le mode **Accompagné** ou **Par lot** reste indépendant. Les décisions de validation et de reprise se prennent carte par carte.
+
+Déplier **Règles** pour ajouter ou éditer une consigne. Dans **Leçons**, déplier un contexte pour modifier ses quatre champs ou ouvrir une carte source. Balayer une ligne vers la gauche pour la supprimer. Un changement non enregistré suspend la revue. Si le dépôt a changé depuis l’ouverture, le serveur refuse l’écriture et le brouillon reste disponible. Copier les modifications à conserver avant de recharger.
+
+Pour le test automatisé sur simulateur, lancer depuis ce dépôt la commande suivante. Elle crée deux dépôts Git et une base SQLite temporaires, puis expose les routes de revue sur la boucle locale avec des réponses d’agent simulées.
+
+```sh
+MAESTRO_IOS_FIXTURE=1 node_modules/.bin/tsx --tsconfig server/tsconfig.json server/modules/kanban/tests/fixtures/ios-practice.ts
+```
+
+Installer la version Debug de Maestro sur le simulateur, puis exécuter `Tests/KanbanPracticeUITests.swift` dans une cible XCUITest du dépôt iOS. Le serveur contrôle les transitions après les enregistrements. L’arrêter avec Ctrl+C après le test.
+
 ## Apprentissage
 
 Dans le menu du tableau iOS, ouvrir **Apprentissage**. Balayer une carte terminée à gauche pour l’ignorer ou à droite pour demander son analyse. Le serveur conserve les décisions dans SQLite par projet et par carte. Les choix ne changent pas la colonne. Une analyse interrompue ou rejetée peut être relancée. L’agent reçoit la demande, la branche et les 20 commentaires les plus récents, dont les rapports de test. Quand la branche existe encore, Maestro fournit aussi les statistiques des 12 derniers commits de la branche pendant la durée de la carte, sans auteur ni diff brut. L’agent doit examiner les changements pertinents avec Git et distinguer les vérifications attestées des contrôles manquants.

@@ -120,6 +120,11 @@ function readUpdate(body: Record<string, unknown>): KanbanCardUpdateInput {
     update.position = body.position;
   }
   if ('provider' in body) update.provider = readProvider(body.provider);
+  if ('effort' in body) {
+    const effort = readModel(body.effort);
+    if (effort && !/^[a-z0-9_-]{1,32}$/i.test(effort)) throw invalid('Invalid effort.');
+    update.effort = effort;
+  }
   if ('model' in body) update.model = readModel(body.model);
   if ('attachments' in body) update.attachments = readAttachments(body.attachments);
   return update;
@@ -243,7 +248,8 @@ router.patch(
   '/projects/:projectId/settings',
   asyncHandler(async (req: Request, res: Response) => {
     const body = readBody(req);
-    const input: { autopilot?: boolean; maxParallelAgents?: number | null; defaultProvider?: string } = {};
+    const input: { autopilot?: boolean; maxParallelAgents?: number | null; defaultProvider?: string; defaultModel?: string | null } = {};
+    if ('defaultModel' in body) input.defaultModel = readModel(body.defaultModel);
     if ('defaultProvider' in body) input.defaultProvider = readProvider(body.defaultProvider);
     if ('autopilot' in body) {
       if (typeof body.autopilot !== 'boolean') throw invalid('autopilot must be a boolean.');

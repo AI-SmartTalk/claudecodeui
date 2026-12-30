@@ -85,6 +85,7 @@ type KanbanCardDto = {
   provider: string;
   /** null = the app's default model for `provider`. */
   model: string | null;
+  effort: string | null;
   attachments: unknown[];
   agentStatus: KanbanAgentStatus;
   agentError: string | null;
@@ -125,6 +126,7 @@ type KanbanBoardSettingsDto = {
   maxParallelAgents: number;
   /** Agent a new card gets when its creator names none (« Agent par défaut » of the board). */
   defaultProvider: string;
+  defaultModel: string | null;
 };
 
 /** A closed delivery. */
@@ -215,6 +217,7 @@ function toBoardSettingsDto(row: KanbanBoardRow): KanbanBoardSettingsDto {
     pauseReason: paused ? row.pause_reason : null,
     maxParallelAgents: maxParallelAgentsOf(row),
     defaultProvider: boardDefaultProvider(row),
+    defaultModel: row.default_model,
   };
 }
 
@@ -260,6 +263,7 @@ function toCardDto(
     position: row.position,
     provider: row.provider,
     model: row.model,
+    effort: row.effort,
     attachments: readJsonArray(row.attachments),
     agentStatus: row.agent_status,
     agentError: row.agent_error,
@@ -360,7 +364,7 @@ export type KanbanCardCreateInput = {
 };
 
 /** Validated partial update of a card (parsed by the routes). */
-export type KanbanCardUpdateInput = Partial<KanbanCardCreateInput & { position: number }>;
+export type KanbanCardUpdateInput = Partial<KanbanCardCreateInput & { position: number; effort: string | null }>;
 
 let agentRunner: KanbanAgentRunner | null = null;
 let syncService: KanbanSyncService | null = null;
@@ -436,11 +440,11 @@ export const kanbanService = {
    */
   async updateSettings(
     projectId: string,
-    input: { autopilot?: boolean; maxParallelAgents?: number | null; defaultProvider?: string },
+    input: { autopilot?: boolean; maxParallelAgents?: number | null; defaultProvider?: string; defaultModel?: string | null },
   ): Promise<KanbanBoardSettingsDto> {
     requireProject(projectId);
-    if (input.defaultProvider !== undefined) {
-      kanbanDb.saveBoard(projectId, { defaultProvider: input.defaultProvider });
+    if (input.defaultProvider !== undefined || input.defaultModel !== undefined) {
+      kanbanDb.saveBoard(projectId, { defaultProvider: input.defaultProvider, defaultModel: input.defaultModel });
     }
     if (input.maxParallelAgents !== undefined) {
       kanbanDb.saveBoard(projectId, { maxParallelAgents: input.maxParallelAgents });
@@ -556,6 +560,8 @@ export const kanbanService = {
       columnKey: input.column,
       position,
       provider: input.provider,
+      effort: input.effort === undefined && ((input.provider && input.provider !== card.provider)
+        || (input.model !== undefined && input.model !== card.model)) ? null : input.effort,
       // `undefined` leaves the model alone; `null` resets it to the default. Switching agent
       // without naming a model drops the old one: another provider cannot run it.
       model: input.model === undefined && input.provider && input.provider !== card.provider ? null : input.model,

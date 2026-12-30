@@ -703,7 +703,8 @@ export function createKanbanAgentRunner(dependencies: KanbanAgentDependencies) {
       ...claimed.flatMap((comment) => readAttachments(comment.attachments)),
     ];
 
-    let model: string | null = card.model;
+    const board = kanbanDb.getBoard(card.project_id);
+    let model = card.model ?? (card.provider === (board.default_provider ?? 'claude') ? board.default_model : null);
     if (!model) {
       try {
         model = await dependencies.getDefaultModel(card.provider);
@@ -730,6 +731,7 @@ export function createKanbanAgentRunner(dependencies: KanbanAgentDependencies) {
       content: prompt + guidance,
       options: {
         ...(model ? { model } : {}),
+        ...(card.effort ? { effort: card.effort } : {}),
         // Nobody is watching to approve tools: that is the whole point of the board.
         permissionMode: 'bypassPermissions',
         skipPermissions: true,

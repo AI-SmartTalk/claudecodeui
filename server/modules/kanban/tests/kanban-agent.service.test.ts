@@ -480,12 +480,19 @@ test('two projects: invalid configuration, four test paths, partial failure and 
       await flush();
       return turn.input;
     };
+    await kanbanService.updateSettings(first, { defaultProvider: 'claude', defaultModel: 'studio' });
+    assert.equal((await kanbanService.updateSettings(second, {})).defaultModel, null);
     for (const aiTest of [true, false]) {
       for (const mode of ['guided', 'batch']) {
         configure(aiTest, mode);
         const id = create('todo');
+        await kanbanService.updateCard(id, { model: aiTest ? 'specific' : null, effort: 'high' });
+        assert.equal(turns.length, 0);
         await runner.startRun(id, { userId: 1 });
-        assert.match((await finish()).content, /Règle privée/);
+        const turn = await finish();
+        assert.equal(turn.options.model, aiTest ? 'specific' : 'studio');
+        assert.equal(turn.options.effort, 'high');
+        assert.match(turn.content, /Règle privée/);
         if (aiTest) assert.match((await finish()).content, /Phase de test IA/);
         assert.equal(kanbanDb.getCard(id)?.column_key, 'review');
         const ids = mode === 'guided' ? [id] : [id, other];

@@ -499,9 +499,11 @@ const addKanbanScheduledAtColumn = (db: Database): void => {
 /** Who started a card's run, and the board's cap on parallel agents (added after both tables shipped). */
 const addKanbanParallelRunColumns = (db: Database): void => {
   const cardColumns = getTableInfo(db, 'kanban_cards').map((column) => column.name);
+  addColumnToTableIfNotExists(db, 'kanban_cards', cardColumns, 'effort', 'TEXT DEFAULT NULL');
   addColumnToTableIfNotExists(db, 'kanban_cards', cardColumns, 'started_by', 'TEXT DEFAULT NULL');
   const boardColumns = getTableInfo(db, 'kanban_boards').map((column) => column.name);
   addColumnToTableIfNotExists(db, 'kanban_boards', boardColumns, 'max_parallel_agents', 'INTEGER DEFAULT NULL');
+  addColumnToTableIfNotExists(db, 'kanban_boards', boardColumns, 'default_model', 'TEXT DEFAULT NULL');
   addColumnToTableIfNotExists(db, 'kanban_boards', boardColumns, 'default_provider', 'TEXT DEFAULT NULL');
 };
 

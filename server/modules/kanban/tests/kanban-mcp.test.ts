@@ -161,10 +161,11 @@ test('the MCP script speaks JSON-RPC over stdio and reaches the board through th
       const saved = await fetch(`${projectUrl}/settings`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ defaultProvider: 'codex' }),
+        body: JSON.stringify({ defaultProvider: 'codex', defaultModel: 'test-model' }),
       });
       assert.equal(saved.status, 200);
-      const board = await (await fetch(`${projectUrl}/cards`)).json() as { data: { settings: { defaultProvider: string } } };
+      const board = await (await fetch(`${projectUrl}/cards`)).json() as { data: { settings: { defaultProvider: string; defaultModel: string } } };
+      assert.equal(board.data.settings.defaultModel, 'test-model');
       assert.equal(board.data.settings.defaultProvider, 'codex');
       const created = await call(3, 'tools/call', { name: 'kanban_create_card', arguments: { title: 'Depuis le MCP', description: 'ok' } });
       assert.ok(created.result);
@@ -172,11 +173,22 @@ test('the MCP script speaks JSON-RPC over stdio and reaches the board through th
       const card = JSON.parse(text);
       assert.equal(card.title, 'Depuis le MCP');
       assert.equal(card.provider, 'codex');
+      const patch = await fetch(`http://127.0.0.1:${port}/api/kanban/cards/${card.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ model: 'custom', effort: 'high' }),
+      });
+      assert.equal(patch.status, 200);
+      const changed = kanbanService.getCard(card.id);
+      assert.equal(changed.effort, 'high');
+      assert.equal(changed.model, 'custom');
+      assert.equal(changed.agentStatus, 'idle');
       for (const [id, provider] of [[5, 'claude'], [6, 'codex']] as const) {
         const updated = await call(id, 'tools/call', { name: 'kanban_update_card', arguments: { card: card.id, provider } });
         assert.ok(updated.result);
         assert.equal(JSON.parse((updated.result.content as Array<{ text: string }>)[0].text).provider, provider);
         assert.equal(kanbanService.getCard(card.id).provider, provider);
+        assert.equal(kanbanService.getCard(card.id).effort, null);
       }
       const failed = await call(4, 'tools/call', { name: 'kanban_get_card', arguments: { card: 'missing' } });
       assert.equal(failed.result?.isError, true);
